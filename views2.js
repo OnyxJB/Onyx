@@ -110,6 +110,7 @@ function vHistory(){
   ${del.length?`<div><button class="link" data-a="toggleDel">${S.ui.showDel?'Hide':'Show'} ${del.length} deleted workout${del.length>1?'s':''}</button>${S.ui.showDel?`<div class="card" style="margin-top:8px;padding:2px 14px"><div class="list">${del.map(w=>`<div class="li"><div class="grow"><div class="t">${esc(w.name)}</div><div class="s">${fmtDate(w.day)}</div></div><button class="btn ghost sm" data-a="restore" data-id="${esc(w.id)}">Restore</button></div>`).join('')}</div></div>`:''}</div>`:''}</div></div>`;
 }
 function vSession(id){
+  if(S.workouts[id]&&S.workouts[id].type==='cardio')return vCardioSession(S.workouts[id]);
   const editing=S.ui.edit&&S.ui.draft&&S.ui.draft.id===id,w=editing?S.ui.draft:S.workouts[id];
   const st=sessionStats(w),pbs=pbsForWorkout(w.id);
   const tiles=`<div class="stats" style="grid-template-columns:repeat(4,1fr)"><div class="card stat" style="padding:12px 8px"><div class="num" style="font-size:28px">${st.sets}</div><div class="label">Sets</div></div><div class="card stat" style="padding:12px 8px"><div class="num" style="font-size:28px">${st.reps}</div><div class="label">Reps</div></div><div class="card stat" style="padding:12px 8px"><div class="num" style="font-size:28px">${fmtVol(st.vol)}</div><div class="label">Kg</div></div><div class="card stat" style="padding:12px 8px"><div class="num" style="font-size:28px">${fmtDur(w.durationSec)}</div><div class="label">Time</div></div></div>`;
@@ -136,7 +137,7 @@ function vSession(id){
    :`<div class="row" style="gap:8px"><button class="btn ghost grow sm" data-a="editSession">${ic('edit')}Edit</button><button class="btn ghost grow sm" data-a="dupSession" data-id="${esc(w.id)}">${ic('copy')}Duplicate</button><button class="btn danger sm" data-a="delAsk" aria-label="Delete workout">${ic('trash')}</button></div><div id="delbox"></div>`;
   return `<div class="wrap"><div class="row" style="margin:6px 0 8px"><button class="iconbtn" data-a="backHist" aria-label="Back to history" style="margin-left:-10px">${ic('back')}</button><span class="label">Workout</span></div><div class="stack">${head}${editing?'':tiles}
   ${pbs.length&&!editing?`<div class="card gold"><div class="label" style="color:var(--champ)">Personal bests in this session</div><div class="list" style="margin-top:6px">${pbs.map(e=>`<div class="li" style="padding:9px 2px"><div class="pbmark" style="width:32px;height:32px">${ic('trophy')}</div><div class="grow"><div class="t">${esc(exInfo(e.exId).name)}</div><div class="s">${pbText(e)}</div></div><div class="r num" style="font-size:18px">${pbDelta(e)}</div></div>`).join('')}</div></div>`:''}
-  ${actions}${blocks}${editing?`<button class="btn ghost" data-a="dAddEx">${ic('plus')}Add exercise</button>`:''}</div></div>`;
+  ${actions}${blocks}${editing?`<button class="btn ghost" data-a="dAddEx">${ic('plus')}Add exercise</button>`:ownComments(w)}</div></div>`;
 }
 
 /* ===== programs ===== */
@@ -180,6 +181,7 @@ function vAccount(){
    <div class="stack" style="gap:4px"><span class="label">Email</span><div class="muted" style="font-size:14px">${esc(profile().email)}</div></div>
    <div class="stack" style="gap:6px"><span class="label">Change password</span><input class="field" id="pwCur" type="password" placeholder="Current password" autocomplete="current-password" aria-label="Current password"><div class="row" style="gap:8px"><input class="field" id="pwNew" type="password" placeholder="New password (8 or more characters)" autocomplete="new-password" aria-label="New password"><button class="btn sm" data-a="changePw">Update</button></div></div>
    <button class="btn dark" data-a="logout">Sign out</button></div></div>
+  ${cloud?shareCard():''}
   <div class="card"><h3 style="margin-bottom:12px">Training settings</h3><div class="stack">
    <label class="stack" style="gap:6px"><span class="label">Default rest timer</span><div class="row wrap" style="gap:6px">${[60,90,120,150,180,240].map(v=>`<button class="pill" data-a="setRest" data-v="${v}" aria-pressed="${s.rest===v}">${fmtClock(v)}</button>`).join('')}</div></label>
    <label class="stack" style="gap:6px"><span class="label">Weight step (kg)</span><div class="row wrap" style="gap:6px">${[1,1.25,2.5,5].map(v=>`<button class="pill" data-a="setStep" data-v="${v}" aria-pressed="${s.step===v}">${v}</button>`).join('')}</div></label>

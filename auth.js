@@ -10,7 +10,7 @@ async function renderAuth(msg){
   document.body.dataset.view='gate';
   const v=$('#view');$('.rail').style.display='none';$('#nav').style.display='none';$('.topbar').style.display='none';
   const signup=S.authMode==='signup',d=S.authDraft;
-  v.innerHTML=`<div class="gate">${mark('logo')}<div class="wordmark">ONYX</div><div class="tag">Strength. Discipline.</div>
+  v.innerHTML=`<div class="gate">${mark('logo')}<div class="wordmark">ONYX</div><div class="tag">Stay Massive.</div>
    ${S.invite?`<div class="invite-card" id="invbox">You have been invited to train with a crew.</div>`:''}
    <div class="seg authseg" role="tablist"><button type="button" role="tab" data-a="authMode" data-m="signup" aria-pressed="${signup}">Create account</button><button type="button" role="tab" data-a="authMode" data-m="login" aria-pressed="${!signup}">Sign in</button></div>
    <form id="authForm" class="authform" novalidate>

@@ -213,6 +213,84 @@ module.exports = async function run() {
   r = await rpc(db, dave, 'join_crew', { p_code: cc.code });
   ok(r.status === 400 && r.body.message === 'full', 'a crew holds at most 100 people', r);
 
+  section('shared sessions and comments');
+  const erin = await addUser(db, 'erin@example.com', 'Erin');
+  r = await rpc(db, dave, 'create_crew', { p_name: 'Lifters' });
+  const crew2 = r.body.crews[0];
+  await rpc(db, alice, 'join_crew', { p_code: crew2.code });
+  await rpc(db, bob, 'join_crew', { p_code: crew2.code });
+  const sess = { name: 'Push day', type: 'strength', durationSec: 3600, notes: 'felt strong',
+    exercises: [{ name: 'Barbell Bench Press', muscle: 'chest', sets: [{ w: 100, r: 5 }, { w: 100, r: 4 }] }] };
+  r = await rpc(db, null, 'share_sessions', { p: [] });
+  ok(r.status === 401 || r.status === 403, 'anon cannot share');
+  r = await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_a1', day: '2026-12-01', body: sess }] });
+  ok(r.status === 200, 'alice shares a session', r);
+  r = await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_a1', day: 'nonsense', body: sess }] });
+  ok(r.status === 400, 'bad date rejected', r);
+  r = await rpc(db, alice, 'share_sessions', { p: [{ wid: 'bad id!', day: '2026-12-01', body: sess }] });
+  ok(r.status === 400, 'bad id rejected', r);
+  r = await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_big', day: '2026-12-01', body: { x: 'y'.repeat(41000) } }] });
+  ok(r.status === 413, 'huge session rejected', r);
+  r = await rpc(db, alice, 'share_sessions', { p: Array.from({ length: 31 }, (_, i) => ({ wid: 'w' + i, day: '2026-12-01', body: {} })) });
+  ok(r.status === 400, 'too many at once rejected', r);
+  r = await rpc(db, bob, 'crew_feed', { p_crew: crew2.id });
+  ok(r.status === 200 && r.body.items.length === 1 && r.body.items[0].name === 'Alice' && r.body.items[0].exercises === 1 && !r.body.items[0].body.exercises, 'bob sees the feed without the exercise list', r.body);
+  r = await rpc(db, erin, 'crew_feed', { p_crew: crew2.id });
+  ok(r.status === 404, 'a non-member cannot read the feed', r);
+  r = await rpc(db, bob, 'get_shared', { p_owner: alice, p_wid: 'w_a1' });
+  ok(r.status === 200 && r.body.body.exercises[0].sets[0].w === 100 && r.body.mine === false, 'bob opens the full session', r);
+  r = await rpc(db, erin, 'get_shared', { p_owner: alice, p_wid: 'w_a1' });
+  ok(r.status === 404, 'a stranger cannot open a session', r);
+  r = await rpc(db, bob, 'get_shared', { p_owner: alice, p_wid: 'nope' });
+  ok(r.status === 404, 'missing session is 404', r);
+  r = await rpc(db, bob, 'add_comment', { p_owner: alice, p_wid: 'w_a1', p_text: '  Big bench!  ' });
+  ok(r.status === 200 && r.body.comments.length === 1 && r.body.comments[0].text === 'Big bench!' && r.body.comments[0].name === 'Bob' && r.body.comments[0].mine === true, 'bob comments', r);
+  r = await rpc(db, erin, 'add_comment', { p_owner: alice, p_wid: 'w_a1', p_text: 'hi' });
+  ok(r.status === 404, 'a stranger cannot comment', r);
+  r = await rpc(db, bob, 'add_comment', { p_owner: alice, p_wid: 'w_a1', p_text: '   ' });
+  ok(r.status === 400, 'blank comment rejected', r);
+  r = await rpc(db, bob, 'add_comment', { p_owner: alice, p_wid: 'w_a1', p_text: 'z'.repeat(700) });
+  ok(r.status === 200 && r.body.comments[1].text.length === 500, 'long comment capped at 500', r);
+  r = await rpc(db, alice, 'my_activity');
+  ok(r.status === 200 && r.body.count === 2 && r.body.items[0].name === 'Bob' && r.body.items[0].title === 'Push day', 'alice sees comment activity', r.body);
+  r = await rpc(db, alice, 'my_activity', { p_since: '2999-01-01T00:00:00Z' });
+  ok(r.body.count === 0, 'activity respects since');
+  r = await rpc(db, bob, 'my_activity');
+  ok(r.body.count === 0, 'bob has no activity on his own comments');
+  const cid = (await rpc(db, bob, 'get_shared', { p_owner: alice, p_wid: 'w_a1' })).body.comments[0].id;
+  r = await rpc(db, carol, 'delete_comment', { p_id: cid });
+  ok(r.status === 404, 'a third person cannot delete a comment', r);
+  r = await rpc(db, bob, 'delete_comment', { p_id: cid });
+  ok(r.status === 200 && r.body.comments.length === 1, 'author deletes own comment', r);
+  const cid2 = r.body.comments[0].id;
+  r = await rpc(db, alice, 'delete_comment', { p_id: cid2 });
+  ok(r.status === 200 && r.body.comments.length === 0, 'session owner can delete any comment on it', r);
+  for (let i = 0; i < 10; i++) await rpc(db, bob, 'add_comment', { p_owner: alice, p_wid: 'w_a1', p_text: 'spam ' + i });
+  r = await rpc(db, bob, 'add_comment', { p_owner: alice, p_wid: 'w_a1', p_text: 'one more' });
+  ok(r.status === 400, 'comment flood is slowed down', r);
+  // leaving the crew removes access
+  await rpc(db, bob, 'leave_crew', { p_id: crew2.id });
+  r = await rpc(db, bob, 'get_shared', { p_owner: alice, p_wid: 'w_a1' });
+  ok(r.status === 404, 'after leaving the crew bob can no longer open the session', r);
+  await rpc(db, bob, 'join_crew', { p_code: crew2.code });
+  // updates and removal
+  r = await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_a1', day: '2026-12-01', body: { ...sess, notes: 'edited' } }] });
+  r = await rpc(db, bob, 'get_shared', { p_owner: alice, p_wid: 'w_a1' });
+  ok(r.body.body.notes === 'edited' && r.body.comments.length === 10, 'editing keeps the comments', r.body.comments.length);
+  r = await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_a1', remove: true }] });
+  r = await rpc(db, bob, 'crew_feed', { p_crew: crew2.id });
+  ok(r.body.items.length === 0, 'unsharing one session removes it from the feed', r.body);
+  await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_a2', day: '2026-12-02', body: sess }, { wid: 'w_a3', day: '2026-12-03', body: { ...sess, type: 'cardio' } }] });
+  r = await rpc(db, bob, 'crew_feed', { p_crew: crew2.id, p_limit: 1 });
+  ok(r.body.items.length === 1 && r.body.items[0].wid === 'w_a3', 'feed is newest first and paged', r.body);
+  r = await rpc(db, bob, 'crew_feed', { p_crew: crew2.id, p_before: '2026-12-03' });
+  ok(r.body.items.length === 1 && r.body.items[0].wid === 'w_a2', 'feed continues before a date', r.body);
+  r = await rpc(db, alice, 'unshare_all');
+  r = await rpc(db, bob, 'crew_feed', { p_crew: crew2.id });
+  ok(r.body.items.length === 0, 'stop sharing clears everything');
+  r = await rpc(db, alice, 'get_docs');
+  ok(r.status === 200, 'private workouts are untouched by sharing');
+
   section('the API cannot reach private things');
   const attempts = [
     ['direct table read', `select * from onyx.docs`],

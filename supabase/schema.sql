@@ -7,7 +7,8 @@
 --   * The app only talks to the "public" functions at the bottom (RPC calls). Each one checks
 --     who is signed in (auth.uid()) before it reads or writes anything.
 --   * Nobody can read another person's workouts. Crew members only ever see the small
---     summary that each person posts (name, totals, best lifts, recent PBs).
+--     summary that each person posts (name, totals, best lifts, recent PBs), plus the sessions
+--     that person has chosen to share with their crews (and the comments on them).
 --   * Workouts are never deleted. A removed item is stored as a tombstone, and every
 --     overwrite of a workout, exercise or program keeps the earlier version in doc_history.
 
@@ -402,6 +403,164 @@ begin
   return jsonb_build_object('docs', out, 'more', more);
 end $$;
 
+-- ---------------------------------------------------------------- shared sessions and comments
+-- Added later. Sessions are only copied here when a person turns on "Share sessions with my crews".
+
+create table if not exists onyx.shared (
+  owner_id   uuid not null references auth.users (id) on delete cascade,
+  wid        text not null check (wid ~ '^[A-Za-z0-9_.:@+-]{1,200}$'),
+  day        date not null,
+  body       jsonb not null check (jsonb_typeof(body) = 'object'),
+  updated_at timestamptz not null default now(),
+  primary key (owner_id, wid)
+);
+create index if not exists shared_day on onyx.shared (owner_id, day desc);
+
+create table if not exists onyx.comments (
+  id         bigint generated always as identity primary key,
+  owner_id   uuid not null,
+  wid        text not null,
+  author_id  uuid not null references auth.users (id) on delete cascade,
+  body       text not null check (char_length(body) between 1 and 500),
+  created_at timestamptz not null default now(),
+  foreign key (owner_id, wid) references onyx.shared (owner_id, wid) on delete cascade
+);
+create index if not exists comments_session on onyx.comments (owner_id, wid, id);
+create index if not exists comments_author on onyx.comments (author_id, created_at);
+
+alter table onyx.shared   enable row level security;
+alter table onyx.comments enable row level security;
+
+create or replace function onyx._shares_crew(a uuid, b uuid) returns boolean
+language sql stable security definer set search_path = onyx, pg_temp as $$
+  select a = b or exists (
+    select 1 from onyx.crew_members x join onyx.crew_members y on y.crew_id = x.crew_id
+     where x.user_id = a and y.user_id = b)
+$$;
+
+create or replace function onyx._comments_json(p_owner uuid, p_wid text, p_viewer uuid) returns jsonb
+language sql stable security definer set search_path = onyx, pg_temp as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', c.id, 'by', c.author_id, 'name', onyx._name_of(c.author_id), 'text', c.body,
+           'at', to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+           'mine', c.author_id = p_viewer) order by c.id), '[]'::jsonb)
+  from onyx.comments c where c.owner_id = p_owner and c.wid = p_wid
+$$;
+
+-- p is a list of {wid, day, body} to copy, or {wid, remove: true} to stop sharing one session.
+create or replace function public.share_sessions(p jsonb) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); d jsonb; v_wid text; v_day date; v_body jsonb;
+begin
+  if p is null or jsonb_typeof(p) <> 'array' then raise exception 'bad_body' using errcode = 'PT400'; end if;
+  if jsonb_array_length(p) > 30 then raise exception 'too_many' using errcode = 'PT400'; end if;
+  for d in select value from jsonb_array_elements(p) loop
+    v_wid := d ->> 'wid';
+    if v_wid is null or v_wid !~ '^[A-Za-z0-9_.:@+-]{1,200}$' then raise exception 'bad_path' using errcode = 'PT400'; end if;
+    if coalesce((d ->> 'remove')::boolean, false) then
+      delete from onyx.shared where owner_id = u and wid = v_wid;
+      continue;
+    end if;
+    v_body := d -> 'body';
+    if v_body is null or jsonb_typeof(v_body) <> 'object' then raise exception 'bad_body' using errcode = 'PT400'; end if;
+    if octet_length(v_body::text) > 40000 then raise exception 'too_large' using errcode = 'PT413'; end if;
+    begin v_day := (d ->> 'day')::date; exception when others then raise exception 'bad_body' using errcode = 'PT400'; end;
+    if v_day is null then raise exception 'bad_body' using errcode = 'PT400'; end if;
+    insert into onyx.shared as t (owner_id, wid, day, body) values (u, v_wid, v_day, v_body)
+      on conflict (owner_id, wid) do update set day = excluded.day, body = excluded.body, updated_at = now()
+      where t.body is distinct from excluded.body or t.day is distinct from excluded.day;
+  end loop;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Stops sharing everything (and removes the comments that were on those sessions).
+create or replace function public.unshare_all() returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid();
+begin
+  delete from onyx.shared where owner_id = u;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Sessions shared by members of one crew, newest first. Exercises are left out; open a session to see them.
+create or replace function public.crew_feed(p_crew uuid, p_before date default null, p_limit int default 30) returns jsonb
+language plpgsql stable security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); lim int := least(greatest(coalesce(p_limit, 30), 1), 60); out jsonb;
+begin
+  if not exists (select 1 from onyx.crew_members where crew_id = p_crew and user_id = u) then
+    raise exception 'not_found' using errcode = 'PT404';
+  end if;
+  select coalesce(jsonb_agg(x.j order by x.day desc, x.updated_at desc, x.wid), '[]'::jsonb) into out
+  from (
+    select s.day, s.updated_at, s.wid,
+           jsonb_build_object('owner', s.owner_id, 'name', onyx._name_of(s.owner_id), 'wid', s.wid,
+                              'day', s.day, 'body', s.body - 'exercises', 'mine', s.owner_id = u,
+                              'exercises', (select count(*) from jsonb_array_elements(coalesce(s.body -> 'exercises', '[]'::jsonb))),
+                              'comments', (select count(*) from onyx.comments c where c.owner_id = s.owner_id and c.wid = s.wid)) as j
+      from onyx.shared s
+      join onyx.crew_members m on m.user_id = s.owner_id and m.crew_id = p_crew
+     where p_before is null or s.day < p_before
+     order by s.day desc, s.updated_at desc, s.wid
+     limit lim) x;
+  return jsonb_build_object('items', out);
+end $$;
+
+create or replace function public.get_shared(p_owner uuid, p_wid text) returns jsonb
+language plpgsql stable security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); s onyx.shared;
+begin
+  if not onyx._shares_crew(u, p_owner) then raise exception 'not_found' using errcode = 'PT404'; end if;
+  select * into s from onyx.shared where owner_id = p_owner and wid = p_wid;
+  if not found then raise exception 'not_found' using errcode = 'PT404'; end if;
+  return jsonb_build_object('owner', s.owner_id, 'name', onyx._name_of(s.owner_id), 'wid', s.wid, 'day', s.day,
+                            'body', s.body, 'mine', s.owner_id = u,
+                            'comments', onyx._comments_json(s.owner_id, s.wid, u));
+end $$;
+
+create or replace function public.add_comment(p_owner uuid, p_wid text, p_text text) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); t text := onyx._clean(p_text, 500);
+begin
+  if not onyx._shares_crew(u, p_owner) or not exists (select 1 from onyx.shared where owner_id = p_owner and wid = p_wid) then
+    raise exception 'not_found' using errcode = 'PT404';
+  end if;
+  if t = '' then raise exception 'bad_body' using errcode = 'PT400'; end if;
+  if (select count(*) from onyx.comments where author_id = u and created_at > now() - interval '1 minute') >= 10 then
+    raise exception 'slow_down' using errcode = 'PT400';
+  end if;
+  insert into onyx.comments (owner_id, wid, author_id, body) values (p_owner, p_wid, u, t);
+  return jsonb_build_object('comments', onyx._comments_json(p_owner, p_wid, u));
+end $$;
+
+-- You can remove your own comment, or any comment on your own session.
+create or replace function public.delete_comment(p_id bigint) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); c onyx.comments;
+begin
+  select * into c from onyx.comments where id = p_id and (author_id = u or owner_id = u);
+  if not found then raise exception 'not_found' using errcode = 'PT404'; end if;
+  delete from onyx.comments where id = p_id;
+  return jsonb_build_object('comments', onyx._comments_json(c.owner_id, c.wid, u));
+end $$;
+
+-- New comments from other people on your shared sessions since a time (for the badge and the list).
+create or replace function public.my_activity(p_since timestamptz default null) returns jsonb
+language plpgsql stable security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); n bigint; items jsonb;
+begin
+  select count(*) into n from onyx.comments c
+   where c.owner_id = u and c.author_id <> u and (p_since is null or c.created_at > p_since);
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', x.id, 'wid', x.wid, 'name', onyx._name_of(x.author_id), 'text', x.body,
+           'at', to_char(x.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+           'title', x.title) order by x.id desc), '[]'::jsonb) into items
+  from (select c.id, c.wid, c.author_id, c.body, c.created_at, s.body ->> 'name' as title
+          from onyx.comments c join onyx.shared s on s.owner_id = c.owner_id and s.wid = c.wid
+         where c.owner_id = u and c.author_id <> u
+         order by c.id desc limit 20) x;
+  return jsonb_build_object('count', n, 'items', items);
+end $$;
+
 -- ---------------------------------------------------------------- who may call what
 
 do $$
@@ -411,7 +570,9 @@ begin
              from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'public'
               and p.proname in ('me', 'set_profile', 'my_crews', 'create_crew', 'join_crew', 'leave_crew',
-                                'remove_member', 'crew_board', 'post_summary', 'invite_info', 'put_docs', 'get_docs')
+                                'remove_member', 'crew_board', 'post_summary', 'invite_info', 'put_docs', 'get_docs',
+                                'share_sessions', 'unshare_all', 'crew_feed', 'get_shared', 'add_comment',
+                                'delete_comment', 'my_activity')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname = 'invite_info' then

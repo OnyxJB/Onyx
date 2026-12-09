@@ -164,7 +164,7 @@ async function startSite(shim, { base = '/', placeholder = false } = {}) {
   const headersFile = fs.readFileSync(path.join(ROOT, '_headers'), 'utf8');
   const globalBlock = headersFile.split(/\n\s*\n/)[0].split('\n').slice(1).map((l) => l.trim()).filter(Boolean);
   const csp = (h) => h.replace('https://*.supabase.co', shim.url);
-  const config = placeholder ? fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8') : `window.ONYX_CONFIG={SUPABASE_URL:${JSON.stringify(shim.url)},SUPABASE_ANON_KEY:${JSON.stringify(shim.anonKey)}};`;
+  const config = placeholder ? "window.ONYX_CONFIG={SUPABASE_URL:'https://YOUR-PROJECT.supabase.co',SUPABASE_ANON_KEY:'YOUR_PUBLISHABLE_KEY'};" : `window.ONYX_CONFIG={SUPABASE_URL:${JSON.stringify(shim.url)},SUPABASE_ANON_KEY:${JSON.stringify(shim.anonKey)}};`;
   const hits = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');

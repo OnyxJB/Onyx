@@ -98,6 +98,7 @@ function friendly(e,ctx){
     else if(t==='not_found')m='Not found.';
     else if(t==='forbidden')m='Only the crew owner can do that.';
     else if(t==='too_large')m='That entry is too large to save.';
+    else if(t==='slow_down')m='Slow down a little, then try again.';
     else if(e.status>=500)m='The server had a problem. Try again in a moment.';
   }
   if(m){e.message=m}
@@ -187,6 +188,13 @@ async function api(method,url,body){
     if((m=u.match(/^\/api\/crews\/([^/]+)\/remove$/))){await sbRpc('remove_member',{p_crew:decodeURIComponent(m[1]),p_user:(body||{}).user});return {ok:true}}
     if((m=u.match(/^\/api\/crews\/([^/]+)$/)))return await sbRpc('crew_board',{p_id:decodeURIComponent(m[1])});
     if(u==='/api/board'){await sbRpc('post_summary',{p:body});return {ok:true}}
+    if((m=u.match(/^\/api\/feed\/([^/]+)$/))){const q=new URLSearchParams(url.split('?')[1]||'');return await sbRpc('crew_feed',{p_crew:decodeURIComponent(m[1]),p_before:q.get('before')||null,p_limit:30})}
+    if((m=u.match(/^\/api\/shared\/([^/]+)\/([^/]+)\/comments$/)))return await sbRpc('add_comment',{p_owner:decodeURIComponent(m[1]),p_wid:decodeURIComponent(m[2]),p_text:(body||{}).text})
+    if((m=u.match(/^\/api\/shared\/([^/]+)\/([^/]+)$/)))return await sbRpc('get_shared',{p_owner:decodeURIComponent(m[1]),p_wid:decodeURIComponent(m[2])})
+    if((m=u.match(/^\/api\/comments\/(\d+)$/)))return await sbRpc('delete_comment',{p_id:+m[1]})
+    if(u==='/api/share'){await sbRpc('share_sessions',{p:(body||{}).items||[]});return {ok:true}}
+    if(u==='/api/unshare'){await sbRpc('unshare_all');return {ok:true}}
+    if(u==='/api/activity'){const q=new URLSearchParams(url.split('?')[1]||'');return await sbRpc('my_activity',{p_since:q.get('since')||null})}
   }catch(e){
     if(e.status===401&&!/^\/api\/(login|signup|me|password|invite)/.test(url)){sbSave(null);if(typeof onSignedOut==='function')onSignedOut()}
     throw e;

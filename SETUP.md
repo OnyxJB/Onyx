@@ -49,7 +49,7 @@ Tell me what to change. I make the change and upload it to GitHub, and GitHub Pa
 
 - **Free limits (checked 9 December 2026):** Supabase allows 2 active projects, a 500 MB database and 5 GB of data transfer a month. One person's training is a few megabytes a year, so a crew of friends is far inside that.
 - **Quiet projects pause.** Supabase pauses free projects with almost no activity for a week. Your data is kept. Open the Supabase dashboard, choose the project and press **Resume project**, which works for up to a year. Opening ONYX every week or so keeps it awake.
-- **Anyone with the link can create an account.** Crews are the private part: someone only sees the leaderboard of crews they were invited to, and only each person's name and totals. Workouts, sets and notes stay private to each person.
+- **Anyone with the link can create an account.** Crews are the private part: someone only sees the leaderboard of crews they were invited to, and only each person's name and totals. Workouts, sets and notes stay private to each person unless that person turns on **Share sessions with my crews** (Account, or the Sessions tab on Crew). Then crew members can see the exercises, sets and weights of their sessions (never session notes) and comment on them. Turning it off removes the shared copies and their comments.
 - **Your history is never deleted.** Removing something saves a marker, and every overwritten workout, exercise and program keeps its earlier version in a history table (at most one copy every 10 minutes while you edit). It is viewable in the Supabase Table Editor under the `onyx` schema.
 - **Backups:** use **Account, Full backup (JSON)** now and then and keep the file. I have not confirmed what automatic backups the Supabase free plan includes, so do not rely on them.
 - **Forgotten passwords:** there is no "forgot password" button yet, because that needs an email sending service. Changing your password while signed in works. If someone is locked out, let me know and we can add email reset.
@@ -58,7 +58,7 @@ Tell me what to change. I make the change and upload it to GitHub, and GitHub Pa
 
 ## What was and was not tested
 
-The database rules were tested on a real Postgres engine: 94 checks covering privacy between people, crew rules, history and what the public key can reach. The app was tested in a real browser against a local stand-in for Supabase built from its documentation: 56 checks covering sign-up, invite links, live updates, privacy, a second device, expired sign-ins, saving offline, removals, sign-out and opening with no signal.
+The database rules were tested on a real Postgres engine: 123 checks covering privacy between people, crew rules, history and what the public key can reach. The app was tested in a real browser against a local stand-in for Supabase built from its documentation: 56 checks covering sign-up, invite links, live updates, privacy, a second device, expired sign-ins, saving offline, removals, sign-out and opening with no signal.
 
 It has **not** been tested against a real Supabase project, because this workspace cannot reach one. The first run on the real thing may need a small fix. If anything looks wrong, tell me exactly what you see (a screenshot helps) and I will fix it.
 
@@ -66,7 +66,8 @@ It has **not** been tested against a real Supabase project, because this workspa
 
 - No build step. The site is the files in this folder; open `index.html` through any static server.
 - `config.js` holds the Supabase URL and public key.
-- `supabase/schema.sql` is the whole database: private tables in a schema called `onyx`, and public functions that check who is calling.
+- `extra.js` holds past-workout logging, cardio sessions, session sharing, the crew Sessions feed and comments.
+- `supabase/schema.sql` is the whole database (safe to paste and run again whenever it changes): private tables in a schema called `onyx`, and public functions that check who is calling.
 - `backend.js` turns the app's requests into Supabase calls. `core.js` handles saving and syncing.
 - Tests: `npm install`, then `npm test` for the database, and `NODE_PATH=$(npm root -g) node test/ui.test.js` for the browser run (needs Playwright).
 - If you use a custom domain for Supabase, update `connect-src` in `_headers`.

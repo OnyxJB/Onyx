@@ -66,10 +66,10 @@ const exLine=e=>`${e.sets} × ${e.repMin===e.repMax?e.repMin:e.repMin+'-'+e.repM
 function renderGate(kind){
   document.body.dataset.view='gate';
   const v=$('#view');$('.rail').style.display='none';$('#nav').style.display='none';$('.topbar').style.display='none';
-  if(kind==='loading')v.innerHTML=`<div class="gate">${mark('logo')}<div class="wordmark">ONYX</div><div class="tag">Strength. Discipline.</div><div class="load"><i></i></div></div>`;
-  else if(kind==='setup')v.innerHTML=`<div class="gate">${mark('logo')}<div class="wordmark">ONYX</div><div class="tag">Strength. Discipline.</div>
+  if(kind==='loading')v.innerHTML=`<div class="gate">${mark('logo')}<div class="wordmark">ONYX</div><div class="tag">Stay Massive.</div><div class="load"><i></i></div></div>`;
+  else if(kind==='setup')v.innerHTML=`<div class="gate">${mark('logo')}<div class="wordmark">ONYX</div><div class="tag">Stay Massive.</div>
     <p>One step left: ONYX needs to be connected to its database. Open config.js and paste in your Supabase project URL and public key. The setup guide has the steps.</p></div>`;
-  else v.innerHTML=`<div class="gate">${mark('logo')}<div class="wordmark">ONYX</div><div class="tag">Strength. Discipline.</div>
+  else v.innerHTML=`<div class="gate">${mark('logo')}<div class="wordmark">ONYX</div><div class="tag">Stay Massive.</div>
     <p>You are offline and there is no saved copy on this device yet. ONYX will reconnect on its own.</p></div>`;
 }
 function showShell(){$('.rail').style.display='';$('#nav').style.display='';$('.topbar').style.display=''}
@@ -80,6 +80,7 @@ function startFromDay(pid,did){
   startWorkout({name:d.name,programId:pid,dayId:did,exercises:d.exercises.map(e=>({exId:e.exId,sets:e.sets,repMin:e.repMin,repMax:e.repMax}))});
 }
 function sessionRow(w,open=true){
+  if(w.type==='cardio')return cardioRow(w);
   const st=sessionStats(w),pbs=pbsForWorkout(w.id).length;
   return `<button class="li" data-a="openSession" data-id="${esc(w.id)}"><div class="grow"><div class="t ell">${esc(w.name)} ${pbs?`<span class="badge-pb" style="margin-left:6px">${ic('trophy')}${pbs} PB</span>`:''}</div>
   <div class="s">${fmtDate(w.day)} · ${fmtDur(w.durationSec)} · ${st.exs} exercises</div></div><div class="r"><div class="num" style="font-size:20px">${fmtVol(st.vol)}</div><div class="s">kg lifted</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button>`;
@@ -90,7 +91,7 @@ function vHome(){
   const dateStr=new Date().toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long'});
   let todayCard='';
   if(a){
-    todayCard=`<div class="card gold"><div class="label">In progress</div><h3 style="margin:6px 0 4px">${esc(a.name)}</h3><div class="muted" style="margin-bottom:14px">${a.exercises.length} exercises · started ${fmtTime(a.startedAt)}</div><button class="btn big" data-a="resume">${ic('play')}Resume workout</button></div>`;
+    todayCard=`<div class="card gold"><div class="label">In progress</div><h3 style="margin:6px 0 4px">${esc(a.name)}</h3><div class="muted" style="margin-bottom:14px">${a.exercises.length} exercises · ${a.past?'past workout for '+fmtDateShort(a.day):'started '+fmtTime(a.startedAt)}</div><button class="btn big" data-a="resume">${ic('play')}Resume workout</button></div>`;
   }else if(plan&&plan.day&&!plan.doneToday.length){
     const exs=plan.day.exercises;
     todayCard=`<div class="card gold"><div class="row sb"><div class="label">Today's workout</div><span class="chip gold">${esc(plan.program.name)}</span></div>
@@ -126,18 +127,20 @@ function vHome(){
    ${recent.length?`<div class="list">${recent.map(w=>sessionRow(w)).join('')}</div>`:`<div class="empty" style="padding:16px 8px">Your finished sessions will be listed here.</div>`}</div>`;
   const quick=a?'':`<button class="btn big" data-a="startSheet" style="margin-top:2px">${ic('play')}Start workout</button>`;
   return `<div class="wrap"><div class="hero tall"><div class="date">${esc(dateStr)}${profile().name?' · '+esc(profile().name):''}</div><h1>${plan&&plan.day&&!a&&!plan.doneToday.length?esc(plan.day.name):a?'Workout in progress':plan&&plan.doneToday.length?'Well trained':'Ready to train'}</h1></div>
-  <div class="grid2"><div>${todayCard}${weekCard}${strCard}</div><div>${stats}${crewCard()}${pbCard}${histCard}</div></div></div>`;
+  <div class="grid2"><div>${todayCard}${a?'':`<div class="row" style="gap:10px"><button class="btn dark grow" style="padding:0 8px;gap:6px;white-space:nowrap" data-a="pastSheet">${ic('plus')}Past workout</button><button class="btn dark grow" style="padding:0 8px;gap:6px;white-space:nowrap" data-a="cardioSheet">${ic('plus')}Cardio</button></div>`}${weekCard}${strCard}</div><div>${stats}${crewCard()}${pbCard}${histCard}</div></div></div>`;
 }
 
 /* ===== start sheet ===== */
 function openStartSheet(){
-  const p=activeProgram(),plan=todayPlan(),rec=[...D().sessions].reverse().slice(0,3);
+  const p=activeProgram(),plan=todayPlan(),rec=[...D().sessions].reverse().filter(w=>w.type!=='cardio').slice(0,3);
   let h=`<h2>Start a workout</h2><div class="list">`;
   if(p){
     const days=[...p.days].sort((x,y)=>(plan&&plan.day&&x.id===plan.day.id?-1:0)-(plan&&plan.day&&y.id===plan.day.id?-1:0));
     days.forEach(d=>{h+=`<button class="li" data-a="startDay" data-p="${esc(p.id)}" data-d="${esc(d.id)}"><div class="grow"><div class="t">${esc(d.name)} ${plan&&plan.day&&plan.day.id===d.id?'<span class="chip gold" style="margin-left:6px">Today</span>':''}</div><div class="s">${esc(p.name)} · ${d.exercises.length} exercises${d.dow!=null?' · '+DOW[d.dow]:''}</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button>`});
   }
-  h+=`<button class="li" data-a="startEmpty"><div class="grow"><div class="t">Empty workout</div><div class="s">Pick exercises as you go</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button></div>`;
+  h+=`<button class="li" data-a="startEmpty"><div class="grow"><div class="t">Empty workout</div><div class="s">Pick exercises as you go</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button>
+   <button class="li" data-a="pastSheet"><div class="grow"><div class="t">Log a past workout</div><div class="s">Already trained? Fill it in now, no timer</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button>
+   <button class="li" data-a="cardioSheet"><div class="grow"><div class="t">Log cardio</div><div class="s">Bike, row, treadmill, stairs and more</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button></div>`;
   if(rec.length){h+=`<div class="label" style="margin:16px 0 4px">Repeat a recent workout</div><div class="list">`+rec.map(w=>`<button class="li" data-a="dupSession" data-id="${esc(w.id)}"><div class="grow"><div class="t">${esc(w.name)}</div><div class="s">${fmtDate(w.day)} · ${w.exercises.length} exercises</div></div>${ic('copy').replace('<svg','<svg class="chev"')}</button>`).join('')+`</div>`}
   openSheet(h);
 }
@@ -204,7 +207,7 @@ function stp(f,val,ph,k,i){
   return `<div class="stp"><button data-a="step" data-f="${f}" data-d="-1" aria-label="Decrease ${ph}">−</button><input inputmode="decimal" autocomplete="off" data-in="set" data-f="${f}" value="${val==null?'':val}" placeholder="${ph}" aria-label="${ph} for set ${i+1}"><button data-a="step" data-f="${f}" data-d="1" aria-label="Increase ${ph}">+</button></div>`;
 }
 function exCard(ex,xi,n){
-  const last=lastEntry(ex.exId),cur=D().pb[ex.exId]&&D().pb[ex.exId].cur,info=exInfo(ex.exId,ex),step=settings().step;
+  const last=lastFor(ex.exId),cur=D().pb[ex.exId]&&D().pb[ex.exId].cur,info=exInfo(ex.exId,ex),step=settings().step;
   let lastHtml,hint='';
   if(last){
     const t=ex.target;
@@ -225,9 +228,9 @@ function vWorkout(){
   const a=S.meta.active;
   if(!a)return `<div class="wrap"><div class="empty card" style="margin-top:80px"><h3>No workout in progress</h3><div>Start from today's plan, repeat a previous session or build one as you go.</div><button class="btn" data-a="startSheet">${ic('play')}Start workout</button></div></div>`;
   let done=0,total=0;a.exercises.forEach(e=>e.sets.forEach(s=>{total++;if(s.done)done++}));
-  return `<div class="wrap"><div class="wk-head"><div class="row"><button class="iconbtn" data-a="nav" data-r="home" aria-label="Back to dashboard">${ic('back')}</button><div class="grow"><div class="ell" style="font-family:var(--f-head);font-size:24px;font-weight:700;line-height:1.1">${esc(a.name)}</div><div class="muted" style="font-size:12px">${done} of ${total} sets done</div></div><div class="clock" id="clock">${fmtClock(elapsed(a))}</div></div>
+  return `<div class="wrap"><div class="wk-head"><div class="row"><button class="iconbtn" data-a="nav" data-r="home" aria-label="Back to dashboard">${ic('back')}</button><div class="grow"><div class="ell" style="font-family:var(--f-head);font-size:24px;font-weight:700;line-height:1.1">${esc(a.name)}</div><div class="muted" style="font-size:12px">${a.past?'Past workout · '+fmtDateShort(a.day)+' · ':''}${done} of ${total} sets done</div></div>${a.past?`<div class="clock" style="font-size:20px">${fmtDateShort(a.day)}</div>`:`<div class="clock" id="clock">${fmtClock(elapsed(a))}</div>`}</div>
    <div class="bar" style="margin-top:10px"><i style="width:${total?done/total*100:0}%"></i></div></div>
-   <div class="stack" style="margin-top:6px">${a.exercises.map((e,i)=>exCard(e,i,a.exercises.length)).join('')}
+   <div class="stack" style="margin-top:6px">${a.past?`<div class="banner">Logging a past workout for ${esc(fmtDate(a.day))}. Enter the weights and reps, then tick each set you did. There is no timer.</div>`:''}${a.exercises.map((e,i)=>exCard(e,i,a.exercises.length)).join('')}
    <button class="btn ghost big" data-a="addEx">${ic('plus')}Add exercise</button>
    <button class="btn big" data-a="finish" style="margin-top:4px">${ic('check')}Finish workout</button></div></div>`;
 }
@@ -253,7 +256,7 @@ function renderMini(){
   const el=$('#mini'),a=S.meta.active;
   if(!a||S.route==='workout'||!S.ready){el.hidden=true;el.innerHTML='';return}
   el.hidden=false;
-  el.innerHTML=`<button class="minibar" data-a="resume" aria-label="Resume workout"><span class="pulse-dot"></span><span class="grow"><div style="font-weight:800" class="ell">${esc(a.name)}</div><div class="muted" style="font-size:12px">Workout in progress</div></span><span class="num mini-t">${fmtClock(elapsed(a))}</span><span class="gold">${ic('chev')}</span></button>`;
+  el.innerHTML=`<button class="minibar" data-a="resume" aria-label="Resume workout"><span class="pulse-dot"></span><span class="grow"><div style="font-weight:800" class="ell">${esc(a.name)}</div><div class="muted" style="font-size:12px">${a.past?'Past workout, not saved yet':'Workout in progress'}</div></span>${a.past?'':`<span class="num mini-t">${fmtClock(elapsed(a))}</span>`}<span class="gold">${ic('chev')}</span></button>`;
 }
 setInterval(()=>{const a=S.meta.active;if(!a)return;const c=$('#clock');if(c)c.textContent=fmtClock(elapsed(a));const m=$('.mini-t');if(m)m.textContent=fmtClock(elapsed(a));updateRest()},1000);
 
@@ -262,7 +265,7 @@ function openFinishSheet(){
   let sets=0,vol=0,open=0,lastTs=0;
   a.exercises.forEach(ex=>ex.sets.forEach(s=>{if(s.done&&(+s.r||0)>0){sets++;vol+=(+s.w||0)*(+s.r);if(s.ts)lastTs=Math.max(lastTs,new Date(s.ts).getTime())}else open++}));
   const st=new Date(a.startedAt).getTime();
-  let dur=Math.round(Math.min(elapsed(a),lastTs?(lastTs-st)/1000+120:elapsed(a)));
+  let dur=a.past?3600:Math.round(Math.min(elapsed(a),lastTs?(lastTs-st)/1000+120:elapsed(a)));
   const exN=a.exercises.filter(e=>e.sets.some(s=>s.done)).length;
   const sh=openSheet(`<h2>Finish workout</h2>
    <div class="stats" style="margin-bottom:14px"><div class="card stat"><div class="num">${exN}</div><div class="label">Exercises</div></div><div class="card stat"><div class="num">${sets}</div><div class="label">Sets</div></div><div class="card stat"><div class="num" style="font-size:30px">${fmtVol(vol)}</div><div class="label">Kg lifted</div></div></div>

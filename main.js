@@ -22,6 +22,7 @@ function render(){
   drawCharts($('#view'));renderRestBar();renderMini();
   const imp=$('#impfile');if(imp)imp.onchange=onImport;
   setSync(S.sync);
+  if(typeof afterRender==='function')afterRender();
 }
 let rq=null;
 function requestRender(){
@@ -67,10 +68,10 @@ async function saveFile(name,text){
 
 /* ===== actions (click) ===== */
 const A={
- ...CREW_A,...AUTH_A,
+ ...CREW_A,...AUTH_A,...EXTRA_A,
  scrim(el,e){if(e.target===el)closeSheet()},
  closeSheet(){closeSheet()},
- nav(el){S.ui.sid=null;S.ui.pid=null;S.ui.edit=false;S.ui.draft=null;if(el.dataset.t)S.ui.ptab=el.dataset.t;closeSheet();go(el.dataset.r)},
+ nav(el){S.ui.shared=null;S.ui.sid=null;S.ui.pid=null;S.ui.edit=false;S.ui.draft=null;if(el.dataset.t)S.ui.ptab=el.dataset.t;closeSheet();go(el.dataset.r)},
  startSheet(){if(S.meta.active){go('workout');return}openStartSheet()},
  startDay(el){closeSheet();startFromDay(el.dataset.p,el.dataset.d)},
  startEmpty(){closeSheet();const h=new Date().getHours();startWorkout({name:h<11?'Morning workout':h<16?'Midday workout':'Evening workout'});setTimeout(openAddEx,60)},
@@ -88,7 +89,7 @@ const A={
  /* workout */
  step(el){
   const row=el.closest('.set'),a=S.meta.active,ex=activeEx(row.dataset.k),i=+row.dataset.i,s=ex.sets[i],f=el.dataset.f,d=+el.dataset.d;
-  const inp=$(`input[data-f="${f}"]`,row),cur=num(inp.value),last=lastEntry(ex.exId),prev=last?last.sets[i]:null;
+  const inp=$(`input[data-f="${f}"]`,row),cur=num(inp.value),last=lastFor(ex.exId),prev=last?last.sets[i]:null;
   const step=f==='w'?settings().step:1;
   let v;
   if(cur==null)v=prev?(f==='w'?prev.w:prev.r):(d>0?step:0);else v=cur+d*step;
@@ -100,12 +101,12 @@ const A={
   if(!s.done){
    if(!(s.r>0)){toast('Enter the reps first');return}
    if(s.w==null)s.w=0;
-   s.done=true;s.ts=new Date().toISOString();
+   s.done=true;s.ts=a.past?a.startedAt:new Date().toISOString();
    const prevDone=ex.sets.slice(0,i).reverse().find(x=>x.done&&x.ts);
    const gap=prevDone?(Date.now()-new Date(prevDone.ts).getTime())/1000:0;
-   s.restSec=prevDone&&gap<900?Math.round(gap):null;
+   s.restSec=!a.past&&prevDone&&gap<900?Math.round(gap):null;
    const hit=livePB(ex,i);s.pb=hit.length?hit:null;if(hit.length)pbToast(ex,s,hit);
-   a.rest={t:Date.now(),target:settings().rest};
+   if(!a.past)a.rest={t:Date.now(),target:settings().rest};
   }else{s.done=false;s.pb=null;s.ts=null;s.restSec=null}
   saveActive(false);render();
  },

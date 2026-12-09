@@ -14,12 +14,13 @@
   --nav-h:64px; --gutter:16px;
   color-scheme:dark;
 }
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+*{touch-action:manipulation;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text)}
 body{font-family:var(--f-body);font-size:15px;line-height:1.45;min-height:100vh;overflow-x:hidden;
   padding-left:max(0px,env(safe-area-inset-left,0px));padding-right:max(0px,env(safe-area-inset-right,0px))}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;padding:0}
+input,textarea,select{font-size:16px}
 a{color:var(--champ)}
 h1,h2,h3,h4{margin:0;font-family:var(--f-head);font-weight:700;letter-spacing:.02em;line-height:1.05;text-wrap:balance}
 .num{font-family:var(--f-head);font-weight:700;color:var(--gold);font-variant-numeric:tabular-nums;letter-spacing:.01em}
@@ -348,3 +349,6 @@ body.resting .main{padding-bottom:calc(var(--nav-h) + 110px + env(safe-area-inse
 .invite-url .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .btn.sm{height:44px;padding:0 16px;flex:none}
 .sync.error i{background:#ff8a7a}
+.bdg{position:absolute;top:5px;left:calc(50% + 8px);min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--gold-grad);color:#171100;font:800 10px/16px var(--f-body,inherit);font-style:normal;text-align:center;letter-spacing:0;box-shadow:0 0 10px rgba(212,175,55,.5)}
+.nv .bdg{position:static;margin-left:auto}
+.nav button,.nv{position:relative}

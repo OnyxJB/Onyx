@@ -97,6 +97,113 @@ const SHOTS = process.env.SHOTS || '';
   const bobView = await B.evaluate(() => JSON.stringify(S.board));
   ok(!/"exercises"|"sets"|"notes"/.test(bobView), 'Bob\'s board data holds totals only', bobView.slice(0, 200));
 
+  section('past workout, cardio, sharing and comments');
+  {
+    const tag = await A.evaluate(() => { renderGate('loading'); return document.querySelector('.tag').textContent; });
+    ok(tag === 'Stay Massive.', 'tagline reads Stay Massive.', tag);
+    await A.evaluate(() => { location.hash = '#home'; render(); });
+    const ta = await A.evaluate(() => ({ body: getComputedStyle(document.body).touchAction, btn: getComputedStyle(document.querySelector('button')).touchAction, fs: parseFloat(getComputedStyle(document.querySelector('.field') || document.body).fontSize) }));
+    ok(ta.body === 'manipulation' && ta.btn === 'manipulation', 'double-tap zoom is off (touch-action: manipulation)', ta);
+    ok(!(await A.evaluate(() => /user-scalable|maximum-scale/.test(document.querySelector('meta[name=viewport]').content))), 'pinch zoom is still allowed');
+
+    // nothing is shared until she turns it on
+    const crewId = await A.evaluate(() => S.crewId);
+    let f = await rpc(shim.db, uidB, 'crew_feed', { p_crew: crewId });
+    ok(f.body.items.length === 0, 'sessions are private by default');
+
+    // past workout
+    await A.evaluate(() => { location.hash = '#home'; });
+    await A.waitForSelector('[data-a=pastSheet]');
+    await A.locator('[data-a=pastSheet]:visible').first().click();
+    const yesterday = await A.evaluate(() => addDays(dayKey(new Date()), -1));
+    await A.fill('#pdate', yesterday); await A.fill('#pname', 'Leg day'); await A.click('[data-a=pastGo]');
+    await A.waitForSelector('.pick'); await A.locator('.pick').first().click(); await A.click('#pkdone'); await A.waitForTimeout(300);
+    ok(await A.evaluate(() => S.meta.active.past === true && S.meta.active.day), 'past workout is flagged with its date');
+    ok(await A.locator('#clock').count() === 0, 'no running clock on a past workout');
+    const r0 = A.locator('.set').first();
+    await r0.locator('[data-f=w][data-d="1"]').click(); await r0.locator('[data-f=w][data-d="1"]').click(); await r0.locator('[data-f=r][data-d="1"]').click(); await r0.locator('.tick').click();
+    await A.waitForTimeout(200);
+    ok(await A.evaluate(() => !S.meta.active.rest), 'no rest timer starts on a past workout');
+    ok(await A.locator('#restbar:visible').count() === 0, 'rest bar stays hidden');
+    await A.click('[data-a=finish]');
+    ok(await A.inputValue('#fdate') === yesterday, 'finish sheet keeps the chosen date');
+    ok(await A.inputValue('#fdur') === '60', 'duration defaults to 60 minutes');
+    await A.fill('#fdur', '45'); await A.click('#fsave'); await A.waitForTimeout(600);
+    const pw = await A.evaluate(() => Object.values(S.workouts).find((w) => w.name === 'Leg day'));
+    ok(pw && pw.day === yesterday && pw.durationSec === 2700 && pw.exercises.length === 1 && pw.exercises[0].sets[0].r > 0, 'past workout saved on the chosen day', pw && { d: pw.day, s: pw.durationSec });
+    ok(pw && new Date(pw.startedAt) < new Date(Date.now() - 6 * 3600e3), 'past workout is dated in the past (records use that date)');
+    ok(await A.evaluate(() => !S.meta.active), 'no active workout left over');
+
+    // cardio
+    await A.evaluate(() => { location.hash = '#home'; render(); });
+    await A.locator('[data-a=cardioSheet]:visible').first().click();
+    await A.click('[data-a=cdKind][data-k=row]');
+    await A.fill('#cd_mins', '20'); await A.fill('#cd_dist', '4.2'); await A.fill('#cd_level', '5'); await A.fill('#cd_hr', '150');
+    await A.waitForTimeout(500); await shot(A, '06-cardio-sheet');
+    await A.click('[data-a=cdSave]'); await A.waitForTimeout(600);
+    const cw = await A.evaluate(() => Object.values(S.workouts).find((w) => w.type === 'cardio'));
+    ok(cw && cw.cardio.kind === 'row' && cw.durationSec === 1200 && cw.cardio.dist === 4.2 && cw.cardio.level === 5 && cw.cardio.hr === 150 && cw.exercises.length === 0, 'cardio session saved', cw);
+    const view = await A.textContent('#view');
+    ok(/Rowing machine/.test(view) && /2:23/.test(view) && /per 500 m/i.test(view) && /4\.2 km/.test(view), 'cardio session shows time, distance and calculated pace', view.slice(0, 200));
+    await shot(A, '07-cardio-session');
+    await A.click('[data-a=cardioEdit]'); await A.fill('#cd_mins', '25'); await A.click('[data-a=cdSave]'); await A.waitForTimeout(300);
+    ok(await A.evaluate((id) => S.workouts[id].durationSec, cw.id) === 1500, 'cardio can be edited');
+    await A.click('[data-a=backHist]');
+    ok(/Cardio/.test(await A.textContent('#view')), 'cardio appears in History');
+    await A.evaluate(() => { location.hash = '#home'; render(); });
+    ok(await A.evaluate(() => D().sessions.filter((w) => w.type === 'cardio').length) === 1 && await A.evaluate(() => D().events.filter((e) => e.exId === undefined).length) === 0, 'cardio does not create strength records');
+    await A.fill; // (noop)
+
+    // sharing
+    await A.evaluate(() => { location.hash = '#account'; }); await A.waitForSelector('[data-a=shareSet]');
+    await A.click('[data-a=shareSet][data-v="1"]');
+    await A.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('onyx:shared:' + S.uid) || '{}')).length >= 3, null, { timeout: 15000 });
+    f = await rpc(shim.db, uidB, 'crew_feed', { p_crew: crewId });
+    ok(f.body.items.length >= 3, 'after switching sharing on, Bob can see her sessions', f.body.items.length);
+    const raw = JSON.stringify(f.body);
+    ok(!/felt|notes/.test(raw), 'shared data carries no session notes');
+
+    // Bob browses the feed and comments
+    await B.evaluate(() => { location.hash = '#crew'; }); await B.waitForSelector('[data-a=cview]');
+    await B.click('[data-a=cview][data-v=feed]');
+    await B.waitForSelector('[data-a=openShared]', { timeout: 12000 });
+    const feedTxt = await B.textContent('#view');
+    ok(/Leg day/.test(feedTxt) && /Rowing machine/.test(feedTxt), 'Bob sees Alice\'s sessions in the crew feed', feedTxt.slice(0, 300));
+    await shot(B, '08-feed');
+    await B.locator('[data-a=openShared]', { hasText: 'Leg day' }).click();
+    await B.waitForSelector('#cmText', { timeout: 12000 });
+    const st = await B.textContent('#view');
+    ok(/kg/.test(st) && /Leg day/.test(st) && /Set/.test(st), 'Bob can open the session and see sets and weights', st.slice(0, 200));
+    await B.fill('#cmText', 'Strong session!'); await B.click('[data-a=cmPost]');
+    await B.waitForFunction(() => /Strong session!/.test(document.querySelector('#cmwrap').textContent));
+    ok(true, 'Bob\'s comment appears');
+    await shot(B, '09-shared-session');
+
+    // Alice sees it on her own session and in her feed
+    await A.evaluate(() => { location.hash = '#account'; });
+    await A.waitForFunction(() => S.act && S.act.count >= 1, null, { timeout: 25000 }).catch(() => {});
+    ok(await A.evaluate(() => S.act.count) >= 1, 'Alice gets a new-comment count', await A.evaluate(() => S.act));
+    await A.evaluate(() => { location.hash = '#history'; render(); });
+    await A.locator('[data-a=openSession]', { hasText: 'Leg day' }).click();
+    await A.waitForFunction(() => /Strong session!/.test((document.querySelector('#cmwrap') || {}).textContent || ''), null, { timeout: 12000 });
+    ok(true, 'Alice sees Bob\'s comment on her session');
+    await A.fill('#cmText', 'Thanks Bob'); await A.press('#cmText', 'Enter');
+    await A.waitForFunction(() => /Thanks Bob/.test(document.querySelector('#cmwrap').textContent));
+    ok(true, 'Alice can reply with Enter');
+    await shot(A, '10-own-comments');
+    // Alice removes Bob's comment
+    await A.locator('#cmwrap .li', { hasText: 'Strong session!' }).locator('[data-a=cmDel]').click();
+    await A.waitForFunction(() => !/Strong session!/.test(document.querySelector('#cmwrap').textContent));
+    ok(true, 'the session owner can remove a comment');
+    // turning sharing off clears it
+    await A.evaluate(() => { location.hash = '#account'; render(); }); await A.waitForSelector('[data-a=shareSet]');
+    await A.click('[data-a=shareSet][data-v="0"]'); await A.waitForTimeout(800);
+    f = await rpc(shim.db, uidB, 'crew_feed', { p_crew: crewId });
+    ok(f.body.items.length === 0, 'turning sharing off removes the sessions from the crew');
+    await B.click('[data-a=sharedBack]'); await B.waitForTimeout(500);
+    await B.evaluate(() => { location.hash = '#home'; });
+  }
+
   section('second device and full history');
   const A2 = await mk({ width: 1280, height: 800 });
   await A2.goto(site.url); await A2.waitForSelector('#authForm');
@@ -106,7 +213,7 @@ const SHOTS = process.env.SHOTS || '';
   ok(/incorrect/i.test(await A2.textContent('#autherr')), 'wrong password gives a clear message', await A2.textContent('#autherr'));
   await A2.fill('#authPw', 'alice-password-1'); await A2.click('#authGo');
   await A2.waitForSelector('.rail', { state: 'visible' }); await A2.waitForTimeout(600);
-  ok(await A2.evaluate(() => Object.keys(S.workouts).length) === 1, 'Alice\'s second device has her workout');
+  ok(await A2.evaluate(() => Object.keys(S.workouts).length) === 3, 'Alice\'s second device has her workouts (strength, past and cardio)');
 
   section('duplicate sign-up and short password');
   {
@@ -237,7 +344,7 @@ const SHOTS = process.env.SHOTS || '';
   await A2.click('[data-a=authMode][data-m=login]');
   await A2.fill('#authEmail', 'alice@example.com'); await A2.fill('#authPw', 'alice-new-password'); await A2.click('#authGo');
   await A2.waitForSelector('.rail', { state: 'visible' });
-  ok(await A2.evaluate(() => Object.keys(S.workouts).length) === 1, 'signing back in with the new password restores everything');
+  ok(await A2.evaluate(() => Object.keys(S.workouts).length) === 3, 'signing back in with the new password restores everything');
 
   section('email confirmation switched on by mistake');
   {

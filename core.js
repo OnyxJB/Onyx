@@ -129,6 +129,7 @@ Store.connect=function(kick){
     if(document.hidden||S.mode!=='cloud')return;
     n++;
     if((S.route==='crew'||S.route==='home')&&S.crews.length&&n%2===0&&typeof crewLoad==='function')crewLoad();
+    if(n%3===0&&S.crews&&S.crews.length&&S.route!=='crew'&&S.route!=='home'&&typeof activityLoad==='function')activityLoad();
     if(n%10===0)kick();
   },4000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.mode==='cloud'){kick();if(typeof crewLoad==='function')crewLoad()}});
@@ -262,7 +263,7 @@ function todayPlan(){
   const p=activeProgram();if(!p)return null;
   const i=dowOf(new Date());
   const day=p.days.find(d=>d.dow===i);
-  const doneToday=D().sessions.filter(w=>w.day===dayKey(new Date()));
+  const doneToday=D().sessions.filter(w=>w.day===dayKey(new Date())&&w.type!=='cardio');
   let next=null;
   for(let n=1;n<=7&&!day;n++){const d=p.days.find(x=>x.dow===(i+n)%7);if(d){next={day:d,inDays:n};break}}
   if(day&&doneToday.length){for(let n=1;n<=7;n++){const d=p.days.find(x=>x.dow===(i+n)%7);if(d&&d.id!==day.id){next={day:d,inDays:n};break}}}
@@ -329,8 +330,10 @@ function syncPBDocs(exIds){
     put('pbs',{id,name:info.name,events,updatedAt:new Date().toISOString()});
   });
 }
+function lastFor(exId){const a=S.meta.active;return lastEntry(exId,a&&a.past?a.startedAt:null)}
 function livePB(ex,idx){
-  const hist=D().byEx[ex.exId]||[];
+  const act=S.meta.active;
+  const hist=(D().byEx[ex.exId]||[]).filter(h=>!(act&&act.past)||h.ts<act.startedAt);
   if(!hist.length)return [];
   const cur=replay(ex.exId,hist).cur;
   let bw=cur.weight?cur.weight.value:0,be=cur.e1rm?cur.e1rm.value:0;const br={};Object.entries(cur.reps).forEach(([k,v])=>br[k]=v.value);
@@ -350,7 +353,7 @@ function livePB(ex,idx){
 
 /* ===== workout actions ===== */
 function prefillSets(exId,target){
-  const last=lastEntry(exId);const n=Math.max(1,(target&&target.sets)||(last?last.sets.length:3));
+  const last=lastFor(exId);const n=Math.max(1,(target&&target.sets)||(last?last.sets.length:3));
   const sets=[];
   for(let i=0;i<n;i++){
     const src=last?(last.sets[i]||last.sets[last.sets.length-1]):null;
@@ -367,6 +370,7 @@ function startWorkout(opts){
   const now=new Date();
   const a={id:'active',wid:uid('w_'),name:opts.name||'Workout',programId:opts.programId||null,dayId:opts.dayId||null,startedAt:now.toISOString(),day:dayKey(now),
     exercises:(opts.exercises||[]).map(e=>newExerciseEntry(e.exId,e)),rest:null,rev:1,from:opts.from||null};
+  if(opts.past&&/^\d{4}-\d{2}-\d{2}$/.test(opts.past)){a.past=true;a.day=opts.past;a.startedAt=new Date(opts.past+'T12:00:00').toISOString()}
   if(opts.copy){a.exercises=opts.copy.map(ex=>({key:uid('k'),exId:ex.exId,name:ex.name,muscle:ex.muscle,equipment:ex.equipment,notes:'',target:null,
     sets:ex.sets.filter(s=>(+s.r||0)>0).map(s=>({w:s.w,r:s.r,done:false}))}))}
   put('meta',a);go('workout');

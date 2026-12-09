@@ -40,6 +40,7 @@ function boardSummary(){
   return {v:1,wk,target,workouts:sessions.length,weekN,weekVol:Math.round(weekVol),total:Math.round(total),streak,lastDay,lifts,pbs,live};
 }
 function boardDirty(){
+  if(typeof shareDirty==='function')shareDirty();
   if(S.mode!=='cloud'||!S.ready)return;
   clearTimeout(Board.timer);Board.timer=setTimeout(()=>boardPush(),2200);
 }
@@ -73,7 +74,8 @@ async function crewLoad(full){
       S.boardState=e.status===0?'offline':'error';
     }
   }
-  if(S.ready&&(S.route==='crew'||S.route==='home'))requestRender();
+  if(typeof extraPoll==='function')extraPoll();
+  if(S.ready&&!S.ui.shared&&(S.route==='crew'||S.route==='home'))requestRender();
 }
 /* ----- ranking ----- */
 const CMET={
@@ -114,6 +116,7 @@ function crewRowHTML(r,i,tab){
 const inviteURL=c=>location.origin+location.pathname.replace(/index\.html$/,'')+'?join='+c.code;
 function curCrew(){return S.crews.find(c=>c.id===S.crewId)||null}
 function vCrew(){
+  if(S.ui.shared)return vShared();
   const tab=S.ui.ctab||'vol',crew=curCrew();
   if(!S.crews.length){
     return `<div class="wrap"><div class="sec-h"><h2>Crew</h2></div><div class="stack">
@@ -141,9 +144,13 @@ function vCrew(){
   const nowN=rows.filter(r=>r.live).length;
   const leave=S.ui.leaveAsk?`<div class="card inline-confirm"><span class="muted grow">Leave ${esc(crew.name)}? You can rejoin with the invite link.</span><button class="btn danger sm" data-a="leaveCrew">Leave</button><button class="btn dark sm" data-a="leaveNo">Stay</button></div>`
     :`<div class="row" style="justify-content:center;gap:18px"><button class="link" data-a="crewMore">Create or join another crew</button><button class="link" data-a="leaveAsk">Leave this crew</button></div>`;
+  const cv=S.ui.cview==='feed'?'feed':'board';
+  const viewSeg=`<div class="seg" role="tablist"><button role="tab" data-a="cview" data-v="board" aria-pressed="${cv==='board'}">Leaderboard</button><button role="tab" data-a="cview" data-v="feed" aria-pressed="${cv==='feed'}">Sessions${S.act&&S.act.count>0?` <span class="chip gold" style="height:18px;padding:0 6px;font-size:10.5px">${S.act.count>9?'9+':S.act.count}</span>`:''}</button></div>`;
+  const note=shareOn()?'Your name and training totals are shared with this crew, plus the sessions you chose to share (exercises, sets and weights, never your notes). Crew members can comment on them. Turn this off in Account.'
+    :'Only your name and training totals are shared with this crew. Your sessions stay private until you choose to share them. Updates appear live.';
   return `<div class="wrap"><div class="sec-h"><h2>Crew</h2>${nowN?`<span class="live"><i></i>${nowN} training now</span>`:`<span class="muted" style="font-size:12px">${rows.length} on the board</span>`}</div>
-   <div class="stack">${pills}${invite}${seg}${list}${feedCard}
-   <div class="muted" style="font-size:12px;text-align:center;padding:4px 8px">Only your name and training totals are shared with this crew. Workouts, sets and notes stay private. Updates appear live.</div>${leave}</div></div>`;
+   <div class="stack">${pills}${invite}${viewSeg}${cv==='feed'?feedView():seg+list+feedCard}
+   <div class="muted" style="font-size:12px;text-align:center;padding:4px 8px">${note}</div>${leave}</div></div>`;
 }
 function crewCard(){
   if(S.mode!=='cloud'||!S.crews.length)return '';
@@ -180,7 +187,7 @@ const CREW_A={
   try{const r=await api('POST','/api/crews/join',{code:v});S.crews=r.crews;S.crewId=r.id;ls.set('onyx:crew',r.id);closeSheet();toast('You joined the crew');await crewLoad();boardNow();go('crew');render()}
   catch(e){toast(e.message||'Could not join')}
  },
- selectCrew(el){S.crewId=el.dataset.id;ls.set('onyx:crew',S.crewId);S.board={};S.boardState='loading';render();crewLoad()},
+ selectCrew(el){S.ui.shared=null;S.crewId=el.dataset.id;ls.set('onyx:crew',S.crewId);S.board={};S.boardState='loading';render();crewLoad()},
  leaveAsk(){S.ui.leaveAsk=true;render()},
  leaveNo(){S.ui.leaveAsk=false;render()},
  async leaveCrew(){
