@@ -1,0 +1,264 @@
+'use strict';
+/* Tests the real schema.sql in a real Postgres engine: privacy, crews, history, and API surface. */
+const { makeDb, rpc, addUser } = require('./pg');
+
+let pass = 0, fail = 0;
+const ok = (cond, msg, extra) => { if (cond) { pass++; } else { fail++; console.log('  FAIL: ' + msg, extra === undefined ? '' : JSON.stringify(extra)); } };
+const section = (s) => console.log('\n' + s);
+
+module.exports = async function run() {
+  const db = await makeDb();
+  const alice = await addUser(db, 'alice@example.com', 'Alice');
+  const bob = await addUser(db, 'bob@example.com', 'Bob');
+  const carol = await addUser(db, 'carol@example.com', 'Carol');
+  const dave = await addUser(db, 'dave@example.com', null);
+
+  section('profile and names');
+  let r = await rpc(db, alice, 'me');
+  ok(r.status === 200 && r.body.user.name === 'Alice' && r.body.user.email === 'alice@example.com', 'me() uses signup name', r);
+  r = await rpc(db, dave, 'me');
+  ok(r.body.user.name === 'dave', 'name falls back to email prefix', r.body);
+  r = await rpc(db, alice, 'set_profile', { p_name: '  Ali   Cat\u0007  ' });
+  ok(r.status === 200 && r.body.user.name === 'Ali Cat', 'set_profile cleans spaces and control characters', r.body);
+  r = await rpc(db, alice, 'set_profile', { p_name: '   ' });
+  ok(r.status === 400, 'empty name rejected', r);
+  r = await rpc(db, alice, 'set_profile', { p_name: 'A'.repeat(60) });
+  ok(r.body.user.name.length === 24, 'name capped at 24');
+  await rpc(db, alice, 'set_profile', { p_name: 'Alice' });
+
+  section('signed-out access');
+  r = await rpc(db, null, 'me');
+  ok(r.status === 401 || r.status === 403, 'anon cannot call me()', r);
+  r = await rpc(db, null, 'get_docs');
+  ok(r.status === 401 || r.status === 403, 'anon cannot read docs', r);
+  r = await rpc(db, null, 'put_docs', { p_docs: [] });
+  ok(r.status === 401 || r.status === 403, 'anon cannot write docs', r);
+  r = await rpc(db, null, 'crew_board', { p_id: '00000000-0000-0000-0000-000000000000' });
+  ok(r.status === 401 || r.status === 403, 'anon cannot read crews', r);
+
+  section('private data');
+  r = await rpc(db, alice, 'put_docs', { p_docs: [
+    { col: 'workouts', id: 'w1', body: { id: 'w1', name: 'Push', exercises: [{ sets: [{ kg: 100, reps: 5 }] }] } },
+    { col: 'exercises', id: 'x1', body: { id: 'x1', name: 'Alice custom lift' } },
+    { col: 'meta', id: 'settings', body: { rest: 120 } },
+  ] });
+  ok(r.status === 200, 'alice saves three docs', r);
+  r = await rpc(db, alice, 'get_docs');
+  ok(r.body.docs.length === 3 && r.body.more === false, 'alice reads her three docs', r.body);
+  ok(r.body.docs.every((d) => /Z$/.test(d.ts)), 'timestamps are ISO strings');
+  r = await rpc(db, bob, 'get_docs');
+  ok(r.body.docs.length === 0, 'bob sees none of alice\'s data', r.body);
+  await rpc(db, bob, 'put_docs', { p_docs: [{ col: 'workouts', id: 'w1', body: { id: 'w1', name: 'Bob legs' } }] });
+  r = await rpc(db, alice, 'get_docs');
+  const aw = r.body.docs.find((d) => d.col === 'workouts' && d.id === 'w1');
+  ok(aw.body.name === 'Push', 'bob writing the same id does not touch alice\'s copy', aw);
+  r = await rpc(db, bob, 'get_docs');
+  ok(r.body.docs.length === 1 && r.body.docs[0].body.name === 'Bob legs', 'bob has his own copy');
+
+  section('validation');
+  r = await rpc(db, alice, 'put_docs', { p_docs: [{ col: 'secrets', id: 'a', body: {} }] });
+  ok(r.status === 400, 'unknown collection rejected', r);
+  r = await rpc(db, alice, 'put_docs', { p_docs: [{ col: 'workouts', id: 'bad id!', body: {} }] });
+  ok(r.status === 400, 'bad id rejected', r);
+  r = await rpc(db, alice, 'put_docs', { p_docs: [{ col: 'workouts', id: 'a', body: [1] }] });
+  ok(r.status === 400, 'non-object body rejected', r);
+  r = await rpc(db, alice, 'put_docs', { p_docs: [{ col: 'workouts', id: 'big', body: { x: 'y'.repeat(260000) } }] });
+  ok(r.status === 413, 'oversized body rejected', r.status);
+  r = await rpc(db, alice, 'put_docs', { p_docs: 'nope' });
+  ok(r.status === 400, 'non-array rejected');
+  r = await rpc(db, alice, 'put_docs', { p_docs: Array.from({ length: 51 }, (_, i) => ({ col: 'meta', id: 'm' + i, body: {} })) });
+  ok(r.status === 400, 'more than 50 docs per call rejected');
+
+  section('history is kept, nothing is lost');
+  const hist = async () => (await db.query(`select count(*)::int n from onyx.doc_history where user_id = $1 and col = 'workouts' and id = 'w1'`, [alice])).rows[0].n;
+  ok(await hist() === 0, 'no history before the first overwrite');
+  await rpc(db, alice, 'put_docs', { p_docs: [{ col: 'workouts', id: 'w1', body: { id: 'w1', name: 'Push', exercises: [{ sets: [{ kg: 105, reps: 5 }] }] } }] });
+  ok(await hist() === 1, 'first overwrite keeps the earlier version');
+  const old = (await db.query(`select body from onyx.doc_history where user_id = $1 and id = 'w1'`, [alice])).rows[0].body;
+  ok(old.exercises[0].sets[0].kg === 100, 'the saved earlier version is the original', old);
+  await rpc(db, alice, 'put_docs', { p_docs: [{ col: 'workouts', id: 'w1', body: { id: 'w1', name: 'Push', exercises: [{ sets: [{ kg: 110, reps: 5 }] }] } }] });
+  ok(await hist() === 1, 'rapid autosaves do not flood history (10 minute throttle)');
+  await rpc(db, alice, 'put_docs', { p_docs: [{ col: 'workouts', id: 'w1', body: { _del: true } }] });
+  ok(await hist() === 2, 'a removal always keeps the version it replaced');
+  r = await rpc(db, alice, 'get_docs');
+  const tomb = r.body.docs.find((d) => d.id === 'w1' && d.col === 'workouts');
+  ok(tomb && tomb.body._del === true, 'removal is stored as a tombstone, not a delete');
+  await db.exec(`update onyx.doc_history set saved_at = now() - interval '1 hour'`);
+  await rpc(db, alice, 'put_docs', { p_docs: [{ col: 'workouts', id: 'w1', body: { id: 'w1', name: 'Push restored' } }] });
+  ok(await hist() === 3, 'after 10 minutes the next overwrite is kept again');
+  await rpc(db, alice, 'put_docs', { p_docs: [{ col: 'meta', id: 'settings', body: { rest: 90 } }, { col: 'meta', id: 'settings', body: { rest: 60 } }] });
+  const mh = (await db.query(`select count(*)::int n from onyx.doc_history where col = 'meta'`)).rows[0].n;
+  ok(mh === 0, 'meta and pbs do not write history');
+
+  section('unchanged saves do not bump the sync clock');
+  r = await rpc(db, alice, 'get_docs');
+  const t0 = r.body.docs.find((d) => d.col === 'exercises').ts;
+  await rpc(db, alice, 'put_docs', { p_docs: [{ col: 'exercises', id: 'x1', body: { id: 'x1', name: 'Alice custom lift' } }] });
+  r = await rpc(db, alice, 'get_docs');
+  ok(r.body.docs.find((d) => d.col === 'exercises').ts === t0, 'identical save leaves ts alone');
+
+  section('incremental sync and paging');
+  const many = Array.from({ length: 30 }, (_, i) => ({ col: 'pbs', id: 'p' + String(i).padStart(2, '0'), body: { i } }));
+  await rpc(db, alice, 'put_docs', { p_docs: many });
+  const seen = [];
+  let cur = {};
+  for (let guard = 0; guard < 20; guard++) {
+    r = await rpc(db, alice, 'get_docs', { ...cur, p_limit: 7 });
+    r.body.docs.forEach((d) => seen.push(d.col + '/' + d.id));
+    if (!r.body.more) break;
+    const last = r.body.docs[r.body.docs.length - 1];
+    cur = { p_ts: last.ts, p_col: last.col, p_id: last.id };
+  }
+  ok(new Set(seen).size === seen.length, 'paging returns no duplicates', seen.length);
+  const total = (await db.query(`select count(*)::int n from onyx.docs where user_id = $1`, [alice])).rows[0].n;
+  ok(seen.length === total, 'paging returns every row exactly once', { seen: seen.length, total });
+  // Space the rows one minute apart (trigger paused so the test can set the clock), then test deltas.
+  await db.exec(`alter table onyx.docs disable trigger docs_touch;
+    update onyx.docs d set updated_at = now() - (x.rn * interval '1 minute')
+      from (select user_id, col, id, row_number() over (order by col, id) rn from onyx.docs) x
+     where d.user_id = x.user_id and d.col = x.col and d.id = x.id;
+    alter table onyx.docs enable trigger docs_touch;`);
+  r = await rpc(db, alice, 'get_docs');
+  const cursor = r.body.docs[r.body.docs.length - 1].ts;
+  ok(r.body.docs.every((d, i, arr) => i === 0 || arr[i - 1].ts <= d.ts), 'results come oldest change first');
+  r = await rpc(db, alice, 'get_docs', { p_ts: cursor });
+  ok(r.body.docs.length === 1 && r.body.docs[0].ts === cursor, 'delta with nothing new repeats only the newest item (safe overlap)', r.body.docs.length);
+  await rpc(db, alice, 'put_docs', { p_docs: [{ col: 'pbs', id: 'p00', body: { i: 'changed' } }] });
+  r = await rpc(db, alice, 'get_docs', { p_ts: cursor });
+  ok(r.body.docs.some((d) => d.id === 'p00' && d.body.i === 'changed') && r.body.docs.length <= 2, 'delta returns the changed item', r.body.docs.map((d) => d.id));
+  r = await rpc(db, alice, 'get_docs', { p_ts: '2020-01-01T00:00:00Z' });
+  ok(r.body.docs.length === total, 'an old cursor returns everything');
+
+  section('crews');
+  r = await rpc(db, alice, 'create_crew', { p_name: '  Iron   Club ' });
+  ok(r.status === 200 && r.body.crews.length === 1 && r.body.crews[0].name === 'Iron Club', 'alice creates a crew', r);
+  const crew = r.body.crews[0];
+  ok(/^[A-HJ-NP-Z2-9]{8}$/.test(crew.code) && crew.owner === true && crew.members === 1, 'code format, owner flag, one member', crew);
+  r = await rpc(db, null, 'invite_info', { p_code: crew.code.toLowerCase() });
+  ok(r.status === 200 && r.body.name === 'Iron Club' && r.body.by === 'Alice' && r.body.members === 1, 'anyone can read invite info (name, count, inviter only)', r.body);
+  ok(Object.keys(r.body).sort().join() === 'by,members,name', 'invite info exposes nothing else', Object.keys(r.body));
+  r = await rpc(db, null, 'invite_info', { p_code: 'ZZZZZZZZ' });
+  ok(r.status === 404, 'bad code gives 404', r);
+  r = await rpc(db, bob, 'join_crew', { p_code: ' ' + crew.code.slice(0, 4) + '-' + crew.code.slice(4).toLowerCase() });
+  ok(r.status === 200 && r.body.id === crew.id && r.body.crews[0].members === 2 && r.body.crews[0].owner === false, 'bob joins with a messy code', r.body);
+  r = await rpc(db, bob, 'join_crew', { p_code: crew.code });
+  ok(r.status === 200 && r.body.crews[0].members === 2, 'joining twice is harmless');
+  r = await rpc(db, carol, 'join_crew', { p_code: 'NOPE' });
+  ok(r.status === 404, 'join with wrong code is 404', r);
+
+  section('crew leaderboard and privacy');
+  r = await rpc(db, alice, 'post_summary', { p: {
+    wk: '2026-12-07', target: 4, workouts: 12, weekN: 3, weekVol: 20500.4, total: 120000, streak: 5, lastDay: '2026-12-09',
+    lifts: { squat: 180.26, bench: 120, deadlift: 220, ohp: 70, hack: 999, __proto__: { x: 1 } },
+    pbs: [{ n: 'Squat', t: '180 kg', d: '2026-12-09', secret: 'no' }, 1, null, { n: 'a' }, { n: 'b' }, { n: 'c' }],
+    live: { name: 'Push', ex: 'Bench', sets: 4, ts: 1790000000000, notes: 'private' },
+    email: 'alice@example.com', workoutsList: [{ big: 'no' }],
+  } });
+  ok(r.status === 200, 'alice posts a summary', r);
+  const row = (await db.query(`select summary from onyx.board where user_id = $1`, [alice])).rows[0].summary;
+  ok(!('email' in row) && !('workoutsList' in row), 'unlisted fields are dropped', Object.keys(row));
+  ok(!('hack' in row.lifts) && row.lifts.squat === 180.3, 'lifts whitelisted and rounded', row.lifts);
+  ok(row.pbs.length === 4 && !('secret' in row.pbs[0]), 'at most four PBs, extras stripped', row.pbs);
+  ok(!('notes' in row.live) && row.live.sets === 4 && row.live.ts === 1790000000000, 'live block cleaned', row.live);
+  await rpc(db, alice, 'post_summary', { p: { weekVol: 'abc', streak: -5, total: 1e99, target: 99, lifts: 'x', pbs: 'x', live: 'x' } });
+  const bad = (await db.query(`select summary from onyx.board where user_id = $1`, [alice])).rows[0].summary;
+  ok(bad.weekVol === 0 && bad.streak === 0 && bad.total === 10000000000 && bad.target === 14 && bad.live === null && bad.pbs.length === 0,
+    'junk numbers and types are clamped', bad);
+  r = await rpc(db, alice, 'post_summary', { p: 'x' });
+  ok(r.status === 400, 'non-object summary rejected');
+  await rpc(db, alice, 'post_summary', { p: { wk: '2026-12-07', weekVol: 20500, weekN: 3, streak: 5, lifts: { squat: 180 }, live: { name: 'Push', ex: 'Bench', sets: 4, ts: 1790000000000 } } });
+  await rpc(db, bob, 'post_summary', { p: { wk: '2026-12-07', weekVol: 15000, weekN: 2, streak: 2, lifts: { bench: 100 } } });
+  r = await rpc(db, bob, 'crew_board', { p_id: crew.id });
+  ok(r.status === 200 && r.body.members.length === 2, 'bob sees both members', r.body);
+  const a = r.body.members.find((m) => m.id === alice);
+  ok(a.name === 'Alice' && a.summary.weekVol === 20500 && a.summary.live.ex === 'Bench', 'bob sees alice\'s summary and live status', a);
+  ok(JSON.stringify(r.body).indexOf('alice@example.com') < 0, 'no email addresses in the board', null);
+  ok(JSON.stringify(r.body).indexOf('Push restored') < 0 && JSON.stringify(r.body).indexOf('"workouts":[') < 0, 'no workout data in the board');
+  r = await rpc(db, carol, 'crew_board', { p_id: crew.id });
+  ok(r.status === 404, 'a non-member cannot read the crew', r);
+  r = await rpc(db, dave, 'leave_crew', { p_id: crew.id });
+  ok(r.status === 404, 'a non-member cannot leave (or probe) a crew', r);
+  r = await rpc(db, carol, 'remove_member', { p_crew: crew.id, p_user: bob });
+  ok(r.status === 403, 'a non-owner cannot remove members', r);
+  r = await rpc(db, bob, 'remove_member', { p_crew: crew.id, p_user: alice });
+  ok(r.status === 403, 'a member cannot remove the owner', r);
+  r = await rpc(db, alice, 'remove_member', { p_crew: crew.id, p_user: alice });
+  ok(r.status === 400, 'owner cannot remove themselves');
+  r = await rpc(db, alice, 'remove_member', { p_crew: crew.id, p_user: bob });
+  ok(r.status === 200, 'owner removes bob', r);
+  r = await rpc(db, bob, 'crew_board', { p_id: crew.id });
+  ok(r.status === 404, 'removed member loses access at once', r);
+  r = await rpc(db, bob, 'my_crews');
+  ok(r.body.crews.length === 0, 'removed member has no crews');
+  await rpc(db, bob, 'join_crew', { p_code: crew.code });
+
+  section('leaving and ownership');
+  r = await rpc(db, alice, 'leave_crew', { p_id: crew.id });
+  ok(r.status === 200 && r.body.crews.length === 0, 'owner leaves', r);
+  r = await rpc(db, bob, 'my_crews');
+  ok(r.body.crews.length === 1 && r.body.crews[0].owner === true && r.body.crews[0].members === 1, 'ownership passes to bob', r.body);
+  r = await rpc(db, bob, 'leave_crew', { p_id: crew.id });
+  ok(r.status === 200, 'last member leaves');
+  r = await rpc(db, null, 'invite_info', { p_code: crew.code });
+  ok(r.status === 404, 'an empty crew is gone and its link stops working');
+
+  section('limits');
+  for (let i = 0; i < 10; i++) await rpc(db, carol, 'create_crew', { p_name: 'C' + i });
+  r = await rpc(db, carol, 'create_crew', { p_name: 'one too many' });
+  ok(r.status === 400 && r.body.message === 'limit', 'ten crews per owner', r);
+  r = await rpc(db, carol, 'create_crew', { p_name: ' ' });
+  ok(r.status === 400, 'blank crew name rejected');
+  const cc = (await rpc(db, carol, 'my_crews')).body.crews[0];
+  for (let i = 0; i < 99; i++) { const u = await addUser(db, `u${i}@x.com`, 'U' + i); await rpc(db, u, 'join_crew', { p_code: cc.code }); }
+  r = await rpc(db, dave, 'join_crew', { p_code: cc.code });
+  ok(r.status === 400 && r.body.message === 'full', 'a crew holds at most 100 people', r);
+
+  section('the API cannot reach private things');
+  const attempts = [
+    ['direct table read', `select * from onyx.docs`],
+    ['direct board read', `select * from onyx.board`],
+    ['direct history read', `select * from onyx.doc_history`],
+    ['direct crew read', `select * from onyx.crews`],
+    ['direct insert', `insert into onyx.docs(user_id,col,id,body) values ('${alice}','meta','z','{}')`],
+    ['direct delete', `delete from onyx.docs`],
+    ['helper function', `select onyx._crews_json('${alice}')`],
+    ['helper uid', `select onyx._uid()`],
+    ['auth.users read', `select email from auth.users`],
+  ];
+  for (const role of ['anon', 'authenticated']) {
+    for (const [label, sql] of attempts) {
+      let blocked = false;
+      try {
+        await db.transaction(async (tx) => {
+          await tx.exec(`set local role ${role}`);
+          await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: alice, role })]);
+          await tx.query(sql);
+        });
+      } catch (e) { blocked = /permission denied|must be owner|does not exist/.test(e.message); }
+      ok(blocked, `${role}: ${label} is blocked`);
+    }
+  }
+  const pub = (await db.query(`select p.proname, has_function_privilege('anon', p.oid, 'execute') as anon_ok, has_function_privilege('authenticated', p.oid, 'execute') as auth_ok
+      from pg_proc p where p.pronamespace = 'public'::regnamespace order by 1`)).rows;
+  const anonOk = pub.filter((x) => x.anon_ok).map((x) => x.proname);
+  ok(anonOk.join() === 'invite_info', 'the only function open to signed-out visitors is invite_info', anonOk);
+  ok(pub.every((x) => x.auth_ok), 'every public function is open to signed-in users', pub);
+  const tabs = (await db.query(`select count(*)::int n from information_schema.tables where table_schema = 'public'`)).rows[0].n;
+  ok(tabs === 0, 'no tables in the public schema');
+  const rls = (await db.query(`select count(*)::int n from pg_tables where schemaname = 'onyx' and not rowsecurity`)).rows[0].n;
+  ok(rls === 0, 'row level security is on for every table');
+
+  section('schema can be run twice');
+  const fs = require('fs'), path = require('path');
+  let again = true;
+  try { await db.exec(fs.readFileSync(path.join(__dirname, '..', 'supabase', 'schema.sql'), 'utf8')); } catch (e) { again = false; console.log(e.message); }
+  ok(again, 'schema.sql re-runs without errors');
+  r = await rpc(db, alice, 'get_docs');
+  ok(r.status === 200 && r.body.docs.length > 0, 'data survives a re-run');
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  await db.close();
+  return fail === 0;
+};
+
+if (require.main === module) module.exports().then((okAll) => process.exit(okAll ? 0 : 1)).catch((e) => { console.error(e); process.exit(1); });

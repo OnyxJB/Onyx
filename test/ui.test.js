@@ -1,0 +1,301 @@
+'use strict';
+/* Drives the real app in a real browser against the local Supabase stand-in:
+   two people, an invite link, live updates, privacy, a second device, token refresh, offline saving,
+   removals, sign-out, the setup screen, the Content-Security-Policy, and offline start from the service worker.
+   Run with: NODE_PATH=$(npm root -g) node test/ui.test.js */
+const { chromium } = require('playwright');
+const { startShim, startSite } = require('./servers');
+const { rpc } = require('./pg');
+
+let pass = 0, fail = 0;
+const ok = (c, m, x) => { if (c) pass++; else { fail++; console.log('  FAIL: ' + m, x === undefined ? '' : JSON.stringify(x)); } };
+const section = (s) => console.log('\n' + s);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SHOTS = process.env.SHOTS || '';
+
+(async () => {
+  const shim = await startShim();
+  const site = await startSite(shim, { base: '/onyx-test/' });   // served under a sub-path on purpose
+  const browser = await chromium.launch();
+  const errors = [];
+  const mk = async (vp, sw) => {
+    const c = await browser.newContext({ viewport: vp, serviceWorkers: sw ? 'allow' : 'block' });
+    const p = await c.newPage();
+    p.on('console', (m) => { if (m.type() === 'error' && !/ERR_TUNNEL|ERR_NAME|ERR_CONNECTION|Failed to load resource|fonts\.g/.test(m.text())) errors.push(m.text()); });
+    p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+    return p;
+  };
+  const shot = async (p, n) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${n}.png` }); };
+  const signup = async (p, name, email, pw) => {
+    await p.waitForSelector('#authForm');
+    await p.fill('#authName', name); await p.fill('#authEmail', email); await p.fill('#authPw', pw); await p.click('#authGo');
+  };
+
+  section('setup screen when config.js is still a placeholder');
+  {
+    const bare = await startSite(shim, { base: '/', placeholder: true });
+    const p = await mk({ width: 390, height: 844 });
+    await p.goto(bare.url); await p.waitForSelector('.gate p');
+    ok(/config\.js/.test(await p.textContent('.gate p')), 'placeholder config shows the setup message');
+    await p.context().close(); await bare.close();
+  }
+
+  section('Alice signs up and starts a crew');
+  const A = await mk({ width: 390, height: 844 });
+  await A.goto(site.url);
+  await signup(A, 'Alice', 'alice@example.com', 'alice-password-1');
+  await A.waitForSelector('.nav', { state: 'visible' }); await A.waitForTimeout(500);
+  ok(await A.evaluate(() => S.user && S.user.name) === 'Alice', 'Alice is signed in with her name');
+  ok(await A.evaluate(() => S.mode) === 'cloud', 'cloud mode');
+  await shot(A, '01-home');
+  await A.evaluate(() => { location.hash = '#crew'; }); await A.waitForTimeout(300);
+  await A.fill('#crewNewName', 'Iron Club'); await A.click('[data-a=createCrew]');
+  await A.waitForSelector('.invite-url'); await A.waitForTimeout(400);
+  const inviteUrl = await A.evaluate(() => inviteURL(curCrew()));
+  const code = await A.evaluate(() => S.crews[0].code);
+  ok(inviteUrl === site.url + '?join=' + code, 'invite link keeps the sub-path and uses ?join=', inviteUrl);
+  await shot(A, '02-crew');
+
+  section('Bob opens the invite link');
+  const B = await mk({ width: 1280, height: 850 });
+  await B.goto(inviteUrl);
+  await B.waitForSelector('#authForm'); await B.waitForSelector('#invbox b');
+  const inv = await B.textContent('#invbox');
+  ok(/Alice/.test(inv) && /Iron Club/.test(inv), 'invite card names the inviter and the crew', inv);
+  await shot(B, '03-invite');
+  await signup(B, 'Bob', 'bob@example.com', 'bob-password-22');
+  await B.waitForSelector('.crew-li', { timeout: 10000 });
+  ok(await B.evaluate(() => S.route) === 'crew', 'Bob lands on the crew screen');
+  ok(await B.evaluate(() => Object.keys(S.board).length) === 2, 'Bob sees two people on the board');
+  ok(!/join=/.test(B.url()), 'invite code is removed from the address bar', B.url());
+  await A.waitForFunction(() => Object.keys(S.board).length === 2, null, { timeout: 16000 });
+  ok(true, 'Alice sees Bob appear without reloading');
+
+  section('live training status');
+  await A.evaluate(() => { location.hash = '#home'; }); await A.waitForTimeout(300);
+  await A.locator('[data-a=startSheet]:visible').first().click(); await A.click('[data-a=startEmpty]'); await A.waitForTimeout(300);
+  await A.locator('.pick').first().click(); await A.click('#pkdone'); await A.waitForTimeout(300);
+  const row = A.locator('.set').first();
+  await row.locator('[data-f=w][data-d="1"]').click(); await row.locator('[data-f=r][data-d="1"]').click(); await row.locator('.tick').click();
+  await B.waitForFunction(() => Object.values(S.board).some((d) => d.live && d.live.sets >= 1), null, { timeout: 20000 });
+  ok(true, 'Bob sees "Training now" for Alice');
+  await shot(B, '04-live');
+  await A.click('[data-a=finish]'); await A.click('#fsave'); await A.waitForTimeout(3000);
+  await B.waitForFunction(() => Object.values(S.board).some((d) => d.workouts >= 1 && !d.live), null, { timeout: 20000 });
+  await B.waitForTimeout(500);
+  ok(await B.locator('.crew-li .live').count() === 0, 'the "Training now" badge is gone after she finishes');
+  ok(true, 'Bob sees Alice finish and her totals update');
+  await shot(B, '05-after');
+
+  section('privacy');
+  ok(await B.evaluate(() => Object.keys(S.workouts).length) === 0, 'Bob has none of Alice\'s workouts in his app');
+  const uidA = await A.evaluate(() => S.uid), uidB = await B.evaluate(() => S.uid);
+  const bobDocs = await rpc(shim.db, uidB, 'get_docs');
+  ok(bobDocs.body.docs.every((d) => d.col !== 'workouts'), 'the database returns Bob no workouts', bobDocs.body.docs.map((d) => d.col));
+  const board = await rpc(shim.db, uidB, 'crew_board', { p_id: await A.evaluate(() => S.crewId) });
+  ok(JSON.stringify(board.body).indexOf('alice@example.com') < 0, 'the crew board has no email addresses');
+  const bobView = await B.evaluate(() => JSON.stringify(S.board));
+  ok(!/"exercises"|"sets"|"notes"/.test(bobView), 'Bob\'s board data holds totals only', bobView.slice(0, 200));
+
+  section('second device and full history');
+  const A2 = await mk({ width: 1280, height: 800 });
+  await A2.goto(site.url); await A2.waitForSelector('#authForm');
+  await A2.click('[data-a=authMode][data-m=login]');
+  await A2.fill('#authEmail', 'alice@example.com'); await A2.fill('#authPw', 'wrong-password'); await A2.click('#authGo');
+  await A2.waitForFunction(() => document.querySelector('#autherr').textContent.length > 0);
+  ok(/incorrect/i.test(await A2.textContent('#autherr')), 'wrong password gives a clear message', await A2.textContent('#autherr'));
+  await A2.fill('#authPw', 'alice-password-1'); await A2.click('#authGo');
+  await A2.waitForSelector('.rail', { state: 'visible' }); await A2.waitForTimeout(600);
+  ok(await A2.evaluate(() => Object.keys(S.workouts).length) === 1, 'Alice\'s second device has her workout');
+
+  section('duplicate sign-up and short password');
+  {
+    const p = await mk({ width: 390, height: 844 });
+    await p.goto(site.url);
+    await signup(p, 'Alice Two', 'ALICE@example.com', 'another-password');
+    await p.waitForFunction(() => document.querySelector('#autherr').textContent.length > 0);
+    ok(/already has an account/i.test(await p.textContent('#autherr')), 'existing email is explained, case-insensitively', await p.textContent('#autherr'));
+    await p.fill('#authEmail', 'new@example.com'); await p.fill('#authPw', 'short'); await p.click('#authGo');
+    await p.waitForFunction(() => /8 or more|at least 8/.test(document.querySelector('#autherr').textContent));
+    ok(true, 'short password is rejected before it is sent');
+    await p.context().close();
+  }
+
+  section('edits sync between devices, removals too');
+  await A.evaluate(() => { put('exercises', { id: 'cx1', name: 'Zercher squat', custom: true, muscle: 'quads', equipment: 'barbell', instructions: 'x' }); });
+  await A.waitForFunction(() => Store.queue.length === 0 && Store.pool === 0);
+  await A2.evaluate(() => Store.kick());
+  await A2.waitForFunction(() => S.exercises.cx1, null, { timeout: 6000 });
+  ok(true, 'new custom exercise reaches the other device');
+  await A.evaluate(() => { remove('exercises', 'cx1'); });
+  await A.waitForFunction(() => Store.queue.length === 0 && Store.pool === 0);
+  await A2.evaluate(() => Store.kick());
+  await A2.waitForFunction(() => !S.exercises.cx1, null, { timeout: 6000 });
+  ok(true, 'a removal reaches the other device');
+  const stored = (await shim.db.query(`select body from onyx.docs where user_id = $1 and col = 'exercises' and id = 'cx1'`, [uidA])).rows[0];
+  ok(stored && stored.body._del === true, 'the removal is stored as a marker, not erased', stored);
+  const wh = (await shim.db.query(`select count(*)::int n from onyx.doc_history where user_id = $1 and col = 'exercises' and id = 'cx1'`, [uidA])).rows[0].n;
+  ok(wh === 1, 'the removed exercise is kept in history', wh);
+  // a local edit that has not saved yet must not be overwritten by an incoming sync
+  await A2.evaluate(() => { put('exercises', { id: 'cx2', name: 'First name', custom: true, muscle: 'quads', equipment: 'barbell', instructions: 'x' }); });
+  await A2.waitForFunction(() => Store.queue.length === 0 && Store.pool === 0);
+  await A.evaluate(() => Store.kick()); await A.waitForFunction(() => S.exercises.cx2, null, { timeout: 6000 });
+  await A.context().setOffline(true);
+  await A.evaluate(() => { put('exercises', { ...S.exercises.cx2, name: 'Edited offline' }); });
+  await A.waitForTimeout(500);
+  ok(await A.evaluate(() => Store.failed.size) === 1, 'an offline edit is kept in the retry list');
+  await A2.evaluate(() => { put('exercises', { ...S.exercises.cx2, name: 'Edited elsewhere' }); });
+  await A2.waitForFunction(() => Store.queue.length === 0 && Store.pool === 0);
+  await A.context().setOffline(false);
+  await A.evaluate(() => Store.kick());
+  await A.waitForFunction(() => Store.failed.size === 0, null, { timeout: 25000 });
+  const final = (await shim.db.query(`select body from onyx.docs where user_id = $1 and id = 'cx2'`, [uidA])).rows[0].body.name;
+  ok(final === 'Edited offline', 'the offline edit was sent when the signal came back', final);
+  const keep = (await shim.db.query(`select body->>'name' n from onyx.doc_history where user_id = $1 and id = 'cx2' order by n`, [uidA])).rows.map((r) => r.n);
+  ok(keep.includes('Edited elsewhere') || keep.includes('First name'), 'the version that was overwritten is still in history', keep);
+
+  section('crew polling is light');
+  let aCrew = 0;
+  A.on('request', (r) => { if (/rpc\/crew_board/.test(r.url())) aCrew++; });
+  await A.evaluate(() => { location.hash = '#crew'; });
+  await A.waitForTimeout(17000);
+  ok(aCrew >= 1 && aCrew <= 4, 'crew screen refreshes every ~8 seconds, one call each', aCrew);
+  await A.evaluate(() => { location.hash = '#history'; });
+  await A.waitForTimeout(500);
+  aCrew = 0;
+  await A.waitForTimeout(10000);
+  ok(aCrew === 0, 'no crew polling on other screens', aCrew);
+
+  section('owner tools');
+  await A.evaluate(() => { location.hash = '#crew'; }); await A.waitForTimeout(500);
+  await A.evaluate(() => openCrewMember(Object.keys(S.board).find((id) => id !== S.uid)));
+  await A.waitForSelector('[data-a=removeMember]');
+  await A.click('[data-a=removeMember]');
+  await A.waitForFunction(() => Object.keys(S.board).length === 1, null, { timeout: 8000 });
+  ok(true, 'Alice removes Bob from the crew');
+  await B.waitForFunction(() => S.crews.length === 0, null, { timeout: 20000 });
+  ok(true, 'Bob\'s app notices he was removed');
+  await B.evaluate(() => { location.hash = '#crew'; });
+  await B.fill('#crewJoinCode', code.slice(0, 4) + ' ' + code.slice(4).toLowerCase()); await B.click('[data-a=joinCrew]');
+  await B.waitForFunction(() => S.crews.length === 1, null, { timeout: 8000 });
+  ok(true, 'Bob rejoins with the code typed by hand');
+
+  section('token expiry');
+  {
+    shim.opts.ttl = 15;
+    const C = await mk({ width: 390, height: 844 });
+    await C.goto(site.url);
+    await signup(C, 'Cara', 'cara@example.com', 'cara-password-1');
+    await C.waitForSelector('.nav', { state: 'visible' });
+    const r0 = shim.stats.auth['token:refresh_token'] || 0;
+    await C.waitForTimeout(20000);
+    await C.evaluate(() => { put('exercises', { id: 'cz', name: 'After expiry', custom: true, muscle: 'quads', equipment: 'barbell', instructions: 'x' }); });
+    await C.waitForFunction(() => Store.queue.length === 0 && Store.pool === 0 && Store.failed.size === 0, null, { timeout: 10000 });
+    ok((shim.stats.auth['token:refresh_token'] || 0) > r0, 'an expired token is refreshed automatically');
+    // the stored expiry claims the token is fine, but the server says it is expired: retry once after refreshing
+    await C.waitForTimeout(16000);
+    await C.evaluate(() => { SB.sess.expires_at = Math.floor(Date.now() / 1000) + 3600; });
+    const r1 = shim.stats.auth['token:refresh_token'] || 0;
+    await C.evaluate(() => { put('exercises', { id: 'cz2', name: 'After rejection', custom: true, muscle: 'quads', equipment: 'barbell', instructions: 'x' }); });
+    await C.waitForFunction(() => Store.queue.length === 0 && Store.pool === 0 && Store.failed.size === 0, null, { timeout: 10000 });
+    ok((shim.stats.auth['token:refresh_token'] || 0) > r1, 'a token the server rejects is refreshed and the save is retried');
+    ok(await C.evaluate(() => S.authShown) !== true, 'the person stays signed in');
+    const uidC = await C.evaluate(() => S.uid);
+    ok((await shim.db.query(`select count(*)::int n from onyx.docs where user_id = $1 and id in ('cz','cz2')`, [uidC])).rows[0].n === 2, 'both saves arrived');
+    // a refresh token the server no longer knows signs this device out
+    await C.evaluate(() => { SB.sess.refresh_token = 'bogus'; SB.sess.expires_at = 1; });
+    await C.evaluate(() => { put('exercises', { id: 'cz3', name: 'No session', custom: true, muscle: 'quads', equipment: 'barbell', instructions: 'x' }); });
+    await C.waitForSelector('#authForm', { timeout: 10000 });
+    ok(/session ended/i.test(await C.textContent('#autherr')), 'a dead session shows the sign-in screen with an explanation');
+    shim.opts.ttl = 3600;
+    await C.context().close();
+  }
+
+  section('changing the password');
+  await A.evaluate(() => { location.hash = '#account'; }); await A.waitForSelector('#pwCur');
+  await A.fill('#pwCur', 'nope-nope-nope'); await A.fill('#pwNew', 'alice-new-password'); await A.click('[data-a=changePw]');
+  await A.waitForTimeout(800);
+  ok(/incorrect/i.test(await A.textContent('#toasts')), 'wrong current password is refused', await A.textContent('#toasts'));
+  await A.fill('#pwCur', 'alice-password-1'); await A.fill('#pwNew', 'alice-new-password'); await A.click('[data-a=changePw]');
+  await A.waitForFunction(() => /Password changed/.test(document.querySelector('#toasts').textContent), null, { timeout: 5000 });
+  ok(true, 'password changes with the right current password');
+  ok(await A.evaluate(() => S.mode) === 'cloud', 'still signed in after the change');
+
+  section('name change reaches the crew');
+  await A.fill('#acctName', 'Alice K'); await A.click('[data-a=renameMe]');
+  await B.waitForFunction(() => Object.values(S.board).some((d) => d.name === 'Alice K'), null, { timeout: 20000 });
+  ok(true, 'Bob sees the new name');
+
+  section('sign out');
+  await A2.evaluate(() => { location.hash = '#account'; }); await A2.waitForSelector('[data-a=logout]');
+  const uidA2 = await A2.evaluate(() => S.uid);
+  await A2.click('[data-a=logout]');
+  await A2.waitForSelector('#authForm', { timeout: 8000 });
+  ok(await A2.evaluate((u) => localStorage.getItem('onyx:sb') === null && localStorage.getItem('onyx:cache:' + u) === null, uidA2), 'sign-out removes the session and the saved copy from the device');
+  ok(shim.stats.auth['logout:local'] === 1, 'sign-out only ends this device (scope=local)', shim.stats.auth);
+  await A2.fill('#authName', 'x').catch(() => {});
+  await A2.click('[data-a=authMode][data-m=login]');
+  await A2.fill('#authEmail', 'alice@example.com'); await A2.fill('#authPw', 'alice-new-password'); await A2.click('#authGo');
+  await A2.waitForSelector('.rail', { state: 'visible' });
+  ok(await A2.evaluate(() => Object.keys(S.workouts).length) === 1, 'signing back in with the new password restores everything');
+
+  section('email confirmation switched on by mistake');
+  {
+    const s2 = await startShim({ confirmEmail: true });
+    const st2 = await startSite(s2, { base: '/' });
+    const p = await mk({ width: 390, height: 844 });
+    await p.goto(st2.url); await signup(p, 'Dee', 'dee@example.com', 'dee-password-1');
+    await p.waitForFunction(() => /Confirm email/.test(document.querySelector('#autherr').textContent), null, { timeout: 5000 });
+    ok(true, 'explains how to fix it instead of failing silently');
+    await p.context().close(); await st2.close(); await s2.close();
+  }
+
+  section('the host is down');
+  {
+    const s3 = await startShim({});
+    const st3 = await startSite(s3, { base: '/' });
+    const p = await mk({ width: 390, height: 844 });
+    await p.goto(st3.url); await signup(p, 'Eli', 'eli@example.com', 'eli-password-1');
+    await p.waitForSelector('.nav', { state: 'visible' });
+    s3.opts.down = true;
+    await p.evaluate(() => { put('exercises', { id: 'e1', name: 'While down', custom: true, muscle: 'quads', equipment: 'barbell', instructions: 'x' }); });
+    await p.waitForFunction(() => Store.failed.size === 1, null, { timeout: 8000 });
+    ok(true, 'a failed save is kept and retried (server errors, not just no signal)');
+    s3.opts.down = false;
+    await p.waitForFunction(() => Store.failed.size === 0, null, { timeout: 25000 });
+    ok(true, 'it saves once the server is back');
+    await p.context().close(); await st3.close(); await s3.close();
+  }
+
+  section('installable and opens with no signal');
+  {
+    const p = await mk({ width: 390, height: 844 }, true);
+    await p.goto(site.url); await p.waitForSelector('#authForm');
+    await p.click('[data-a=authMode][data-m=login]');
+    await p.fill('#authEmail', 'bob@example.com'); await p.fill('#authPw', 'bob-password-22'); await p.click('#authGo');
+    await p.waitForSelector('.nav', { state: 'visible' });
+    const reg = await p.evaluate(async () => { const r = await navigator.serviceWorker.ready; return r.scope; });
+    ok(reg === site.url, 'service worker covers the sub-path', reg);
+    await p.waitForTimeout(1500);
+    const mf = await (await fetch(site.url + 'manifest.webmanifest')).json();
+    ok(new URL(mf.start_url, site.url + 'manifest.webmanifest').href === site.url, 'manifest start_url is the app folder', mf.start_url);
+    for (const i of mf.icons) ok((await fetch(new URL(i.src, site.url))).ok, 'icon ' + i.src + ' exists');
+    ok((await fetch(site.url + 'supabase/schema.sql')).status === 404 && (await fetch(site.url + 'test/db.test.js')).status === 404, 'database file and tests are not published');
+    await p.context().setOffline(true);
+    await p.reload(); await p.waitForSelector('.nav', { state: 'visible', timeout: 10000 });
+    ok(await p.evaluate(() => S.user && S.user.name) === 'Bob', 'reopens offline with the saved copy');
+    ok(await p.evaluate(() => S.online) === false, 'shows as offline');
+    await p.context().setOffline(false);
+    await p.context().close();
+  }
+
+  section('console');
+  ok(errors.length === 0, 'no console errors or CSP violations', errors.slice(0, 5));
+  const csp = await (await fetch(site.url)).headers.get('content-security-policy');
+  ok(/script-src 'self'/.test(csp) && !/unsafe-eval/.test(csp), 'a strict content security policy was in force', csp);
+  ok(site.hits.every((h) => h.startsWith('/onyx-test/')), 'every file was requested from under the sub-path', site.hits.filter((h) => !h.startsWith('/onyx-test/')));
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  await browser.close(); await site.close(); await shim.close(); await shim.db.close();
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
