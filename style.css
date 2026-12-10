@@ -279,7 +279,7 @@ button.li:hover .t{color:var(--champ)}
 .celebrate .big{font-family:var(--f-head);font-size:36px;font-weight:700;letter-spacing:.05em;background:var(--gold-grad);-webkit-background-clip:text;background-clip:text;color:transparent;line-height:1}
 
 /* ---- gate / login ---- */
-.gate{min-height:100vh;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;text-align:center;padding:0 24px calc(40px + env(safe-area-inset-bottom,0px));gap:14px}
+.gate{min-height:100vh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:0 24px calc(10vh + env(safe-area-inset-bottom,0px));gap:14px}
 .gate .logo{width:70px;height:70px;filter:drop-shadow(0 0 20px rgba(212,175,55,.5))}
 .gate .wordmark{font-size:36px}
 .gate p{margin:0;color:var(--muted);max-width:340px}
