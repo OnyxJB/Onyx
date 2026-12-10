@@ -352,3 +352,5 @@ body.resting .main{padding-bottom:calc(var(--nav-h) + 110px + env(safe-area-inse
 .bdg{position:absolute;top:5px;left:calc(50% + 8px);min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--gold-grad);color:#171100;font:800 10px/16px var(--f-body,inherit);font-style:normal;text-align:center;letter-spacing:0;box-shadow:0 0 10px rgba(212,175,55,.5)}
 .nv .bdg{position:static;margin-left:auto}
 .nav button,.nv{position:relative}
+.link{background:none;border:0;padding:0;font:inherit;color:var(--champ);cursor:pointer;text-decoration:underline}
+.toast .link{color:inherit;text-decoration:none}

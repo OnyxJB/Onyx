@@ -197,7 +197,18 @@ async function activityLoad(){
     const was=S.act.count;
     S.act={count:r.count||0,items:r.items||[],seen};
     if(was!==S.act.count)updateBadge();
+    announce();
   }catch(e){}
+}
+let annId=0;
+function announce(){
+  const fresh=S.act.items.filter(x=>x.id>annId&&(!S.act.seen||x.at>S.act.seen));
+  const top=S.act.items.reduce((m,x)=>Math.max(m,x.id),annId);
+  const viewing=S.route==='crew'&&S.ui.cview==='feed'&&!S.ui.shared;
+  annId=top;
+  if(!fresh.length||viewing)return;
+  const one=fresh[0],many=fresh.length>1;
+  toast(null,{ms:8000,html:`<button class="link" style="text-align:left;display:block;width:100%" data-a="openOwn" data-w="${esc(one.wid)}"><div style="font-weight:700">${many?fresh.length+' new comments on your sessions':esc(one.name)+' commented on your '+esc(one.title||'session')}</div><div class="muted" style="font-weight:500;font-size:13px;margin-top:2px;overflow-wrap:anywhere">${many?esc(one.name)+': '+esc(one.text.slice(0,80)):esc(one.text.slice(0,120))}</div><div style="font-size:12px;margin-top:4px;color:var(--champ)">Tap to open</div></button>`});
 }
 function markSeen(){
   if(!S.act.items.length||!S.uid)return;

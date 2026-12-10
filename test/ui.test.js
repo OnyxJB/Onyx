@@ -182,6 +182,7 @@ const SHOTS = process.env.SHOTS || '';
     // Alice sees it on her own session and in her feed
     await A.evaluate(() => { location.hash = '#account'; });
     await A.waitForFunction(() => S.act && S.act.count >= 1, null, { timeout: 25000 }).catch(() => {});
+    ok(/Bob commented on your Leg day/.test(await A.textContent('#toasts')), 'Alice gets a notification banner when Bob comments', await A.textContent('#toasts'));
     ok(await A.evaluate(() => S.act.count) >= 1, 'Alice gets a new-comment count', await A.evaluate(() => S.act));
     await A.evaluate(() => { location.hash = '#history'; render(); });
     await A.locator('[data-a=openSession]', { hasText: 'Leg day' }).click();
