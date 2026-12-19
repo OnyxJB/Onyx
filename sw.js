@@ -1,6 +1,6 @@
 /* Lets ONYX open with no signal. Files come from the network when possible, so every update
    you publish reaches people on their next visit; the saved copy is only the fallback. */
-const CACHE = 'onyx-shell-v5';
+const CACHE = 'onyx-shell-v6';
 const SCOPE = self.registration.scope;
 const SHELL = ['./', 'index.html', 'style.css', 'config.js', 'data.js', 'core.js', 'backend.js', 'charts.js', 'views1.js',
   'views2.js', 'crew.js', 'extra.js', 'social.js', 'auth.js', 'main.js', 'panther.jpg', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
