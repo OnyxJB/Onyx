@@ -45,6 +45,7 @@ async function afterAuth(r){
   ls.set('onyx:lastuser',JSON.stringify({id:r.user.id,name:r.user.name}));
   if(r.joined){S.crewId=r.joined;ls.set('onyx:crew',r.joined);S.route='crew';try{history.replaceState(null,'',appPath()+'#crew')}catch(e){}S.invite=null}
   else if(S.invite){S.invite=null;try{history.replaceState(null,'',appPath())}catch(e){}}
+  if(r.pending){notePending(r.pending);S.route='crew';try{history.replaceState(null,'',appPath()+'#crew')}catch(e){}}
   const wasReady=S.ready;S.authShown=false;
   if(wasReady){
     try{await Store.refresh()}catch(e){}
@@ -58,6 +59,7 @@ async function joinInviteNow(){
   try{history.replaceState(null,'',appPath())}catch(e){}
   try{
     const r=await api('POST','/api/crews/join',{code});
+    if(r.pending){S.crews=r.crews;notePending(r.name);go('crew');return}
     S.crews=r.crews;S.crewId=r.id;ls.set('onyx:crew',r.id);
     toast('You joined the crew');await crewLoad();boardNow();go('crew');
   }catch(e){toast(e.status===404?'That invite link is not valid.':(e.message||'Could not join the crew'))}

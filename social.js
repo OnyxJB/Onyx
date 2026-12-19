@@ -92,12 +92,13 @@ function postHTML(it){
     :[fmtDur(b.durationSec),`${it.exercises} exercise${it.exercises===1?'':'s'}`,`${sum.sets||0} set${(sum.sets||0)===1?'':'s'}`].join(' · ');
   const top=(b.top||[]).map(t=>`<div class="hl"><span class="ell">${esc(t.n)}</span><b class="num">${kg(t.w)} kg<span class="muted"> × ${t.r}</span></b></div>`).join('');
   const pbs=(b.pbs||[]).slice(0,3).map(p=>`<span class="chip gold pbchip">${ic('trophy')}NEW PB: ${esc(p.n)}</span>`).join('');
+  const ms=(b.ms||[]).slice(0,3).map(m=>`<span class="chip gold pbchip">${ic('star')}${esc(m)}</span>`).join('');
   return `<article class="card post">
    <div class="row" style="gap:12px;align-items:center">${avHTML(it.owner,it.name,44,true)}<div class="grow" style="min-width:0"><div class="t ell" style="font-weight:800;letter-spacing:.04em;text-transform:uppercase;font-size:14px">${esc(it.name)}${it.mine?' <span class="chip gold" style="height:20px;font-size:10.5px;margin-left:4px">You</span>':''}</div><div class="muted" style="font-size:12.5px">${esc(postTime(b,it.day))}</div></div></div>
    <div class="pt">${cardio?'Logged ':'Completed '}${esc(b.name||'a workout')}</div>
    <div class="muted pm">${esc(meta)}</div>
    ${top?`<div class="hls">${top}</div>`:''}
-   ${pbs?`<div class="row wrap" style="gap:6px;margin-top:10px">${pbs}</div>`:''}
+   ${pbs||ms?`<div class="row wrap" style="gap:6px;margin-top:10px">${pbs}${ms}</div>`:''}
    ${reactBar(it.owner,it.wid,it.reactions)}
    <div class="row" style="gap:10px;margin-top:12px"><button class="btn ghost grow sm" data-a="openShared" data-o="${esc(it.owner)}" data-w="${esc(it.wid)}">View session</button>
     <button class="btn dark sm" data-a="openShared" data-o="${esc(it.owner)}" data-w="${esc(it.wid)}" aria-label="Comments" style="min-width:64px">${ic('note')}${it.comments||0}</button></div></article>`;
@@ -120,7 +121,7 @@ function startCard(){
 }
 function feedBody(){
   if(!S.crews.length){
-    return `<div class="card gold"><h3 style="margin-bottom:6px">Train with your mates</h3><div class="muted" style="font-size:13.5px;margin-bottom:14px">Create a crew or join one with an invite link. Then every finished workout shows up here, so you can see what everyone is lifting.</div>
+    return pendingCard()+`<div class="card gold"><h3 style="margin-bottom:6px">Train with your mates</h3><div class="muted" style="font-size:13.5px;margin-bottom:14px">Create a crew or join one with an invite link. Then every finished workout shows up here, so you can see what everyone is lifting.</div>
      <div class="row" style="gap:8px"><button class="btn grow" data-a="nav" data-r="crew">Create or join a crew</button></div></div>`;
   }
   const f=S.feed,items=f.id===S.crewId?f.items:[];
@@ -140,7 +141,7 @@ function vHome(){
   const crew=curCrew(),dateStr=new Date().toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long'});
   const pills=S.crews.length>1?`<div class="chips">${S.crews.map(c=>`<button class="pill" data-a="selectCrew" data-id="${esc(c.id)}" aria-pressed="${c.id===S.crewId}">${esc(c.name)}</button>`).join('')}</div>`:'';
   return `<div class="wrap"><div class="hero"><div class="date">${esc(dateStr)}</div><h1>${esc(crew?crew.name:('Hey '+((profile().name||'').split(' ')[0]||'there')))}</h1></div>
-   <div class="grid2"><div class="stack">${startCard()}${trainedStrip()}</div><div class="stack">${pills}${feedBody()}</div></div></div>`;
+   <div class="grid2"><div class="stack">${startCard()}${trainedStrip()}</div><div class="stack">${pills}${recapCard()}${homeChal()}${feedBody()}</div></div></div>`;
 }
 
 /* ---------- Profile ---------- */
@@ -158,6 +159,7 @@ function vProfile(){
     <div class="card stat"><div class="num">${month}</div><div class="label">This month</div></div>
     <div class="card stat"><div class="num">${streakWeeks()}</div><div class="label">Week streak</div></div>
     <div class="card stat"><div class="num" style="font-size:30px">${fmtVol(d.sessions.reduce((t,w)=>t+sessionStats(w).vol,0))}</div><div class="label">Kg lifted</div></div></div>
+   ${achCard()}
    <div class="card"><div class="row sb"><div class="label">Training week</div><span class="muted" style="font-size:12px">Rest days are part of the plan</span></div>
     <div class="weekdots">${strip.days.map(x=>`<div class="wd ${x.st}${x.isToday?' today':''}"><b>${x.st==='done'?ic('check'):''}</b>${DOW[x.i][0]}</div>`).join('')}</div></div>
    <div class="card"><div class="sec-h" style="margin:0 0 4px"><h2 style="font-size:22px">Personal bests</h2><button data-a="nav" data-r="progress" data-t="pbs">All</button></div>

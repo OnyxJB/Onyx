@@ -50,6 +50,12 @@ create table if not exists onyx.crews (
   created_at timestamptz not null default now()
 );
 
+alter table onyx.crews add column if not exists announcement text not null default '';
+alter table onyx.crews add column if not exists ann_at timestamptz;
+alter table onyx.crews add column if not exists approval boolean not null default false;
+alter table onyx.crews add column if not exists image text;
+alter table onyx.crews add column if not exists image_at timestamptz;
+
 create table if not exists onyx.crew_members (
   crew_id   uuid not null references onyx.crews (id) on delete cascade,
   user_id   uuid not null references auth.users (id) on delete cascade,
@@ -183,6 +189,7 @@ declare
   live jsonb := null;
   days jsonb;
   pbd jsonb;
+  ach jsonb;
 begin
   foreach k in array array['squat', 'bench', 'deadlift', 'ohp'] loop
     if onyx._jnum(b -> 'lifts' -> k, 1500) > 0 then
@@ -218,8 +225,14 @@ begin
             case when jsonb_typeof(b -> 'pbd') = 'array' then b -> 'pbd' else '[]'::jsonb end
           ) with ordinality as x(e, i) order by i limit 80) t
     where jsonb_typeof(t.e) = 'number';
+  select coalesce(jsonb_agg(jsonb_build_array(onyx._jstr(t.e -> 0, 16), onyx._jstr(t.e -> 1, 10)) order by t.i), '[]'::jsonb)
+    into ach
+    from (select e, i from jsonb_array_elements(
+            case when jsonb_typeof(b -> 'ach') = 'array' then b -> 'ach' else '[]'::jsonb end
+          ) with ordinality as x(e, i) order by i limit 24) t
+    where jsonb_typeof(t.e) = 'array';
   return jsonb_build_object(
-    'days', days, 'pbd', pbd,
+    'days', days, 'pbd', pbd, 'ach', ach,
     'pbn', onyx._jnum(b -> 'pbn', 1000000), 'sets', onyx._jnum(b -> 'sets', 100000000),
     'mins', onyx._jnum(b -> 'mins', 100000000), 'bw', round(onyx._jnum(b -> 'bw', 500), 1),
     'wk', onyx._jstr(b -> 'wk', 10),
@@ -302,9 +315,15 @@ declare u uuid := onyx._uid(); c onyx.crews;
 begin
   select * into c from onyx.crews where code = onyx._norm_code(p_code);
   if not found then raise exception 'not_found' using errcode = 'PT404'; end if;
-  if not exists (select 1 from onyx.crew_members where crew_id = c.id and user_id = u)
-     and (select count(*) from onyx.crew_members where crew_id = c.id) >= 100 then
+  if exists (select 1 from onyx.crew_members where crew_id = c.id and user_id = u) then
+    return jsonb_build_object('crews', onyx._crews_json(u), 'id', c.id);
+  end if;
+  if (select count(*) from onyx.crew_members where crew_id = c.id) >= 100 then
     raise exception 'full' using errcode = 'PT400';
+  end if;
+  if c.approval then
+    insert into onyx.join_requests (crew_id, user_id) values (c.id, u) on conflict do nothing;
+    return jsonb_build_object('pending', true, 'name', c.name, 'crews', onyx._crews_json(u));
   end if;
   insert into onyx.crew_members (crew_id, user_id) values (c.id, u) on conflict do nothing;
   return jsonb_build_object('crews', onyx._crews_json(u), 'id', c.id);
@@ -356,7 +375,10 @@ begin
     where m.crew_id = c.id;
   return jsonb_build_object(
     'crew', jsonb_build_object('id', c.id, 'name', c.name, 'code', c.code, 'owner', c.owner_id = u,
-                               'members', (select count(*) from onyx.crew_members where crew_id = c.id)),
+                               'members', (select count(*) from onyx.crew_members where crew_id = c.id),
+                               'announcement', c.announcement, 'ann_at', c.ann_at, 'approval', c.approval,
+                               'imgv', case when c.image is null then 0 else (extract(epoch from c.image_at) * 1000)::bigint end,
+                               'pending', case when c.owner_id = u then (select count(*) from onyx.join_requests where crew_id = c.id) else 0 end),
     'members', mem);
 end $$;
 
@@ -580,7 +602,7 @@ end $$;
 -- New comments from other people on your shared sessions since a time (for the badge and the list).
 create or replace function public.my_activity(p_since timestamptz default null) returns jsonb
 language plpgsql stable security definer set search_path = onyx, pg_temp as $$
-declare u uuid := onyx._uid(); n bigint; items jsonb;
+declare u uuid := onyx._uid(); n bigint; items jsonb; rn bigint; ritems jsonb;
 begin
   select count(*) into n from onyx.comments c
    where c.owner_id = u and c.author_id <> u and (p_since is null or c.created_at > p_since);
@@ -592,7 +614,16 @@ begin
           from onyx.comments c join onyx.shared s on s.owner_id = c.owner_id and s.wid = c.wid
          where c.owner_id = u and c.author_id <> u
          order by c.id desc limit 20) x;
-  return jsonb_build_object('count', n, 'items', items);
+  select count(*) into rn from onyx.reactions r
+   where r.owner_id = u and r.user_id <> u and (p_since is null or r.created_at > p_since);
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'wid', x.wid, 'name', onyx._name_of(x.user_id), 'kind', x.kind, 'title', x.title,
+           'at', to_char(x.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')) order by x.created_at desc), '[]'::jsonb) into ritems
+  from (select r.wid, r.user_id, r.kind, r.created_at, s.body ->> 'name' as title
+          from onyx.reactions r join onyx.shared s on s.owner_id = r.owner_id and s.wid = r.wid
+         where r.owner_id = u and r.user_id <> u
+         order by r.created_at desc limit 20) x;
+  return jsonb_build_object('count', n, 'items', items, 'rcount', rn, 'reactions', ritems);
 end $$;
 
 create table if not exists onyx.reactions (
@@ -663,6 +694,252 @@ begin
   return jsonb_build_object('community', res);
 end $$;
 
+-- ---------------------------------------------------------------- phase 3: crew admin, challenges, hall of fame
+create table if not exists onyx.join_requests (
+  crew_id    uuid not null references onyx.crews (id) on delete cascade,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (crew_id, user_id)
+);
+alter table onyx.join_requests enable row level security;
+
+create table if not exists onyx.challenges (
+  id         uuid primary key default gen_random_uuid(),
+  crew_id    uuid not null references onyx.crews (id) on delete cascade,
+  name       text not null check (char_length(name) between 1 and 40),
+  metric     text not null check (metric in ('sessions', 'volume', 'sets', 'minutes', 'pbs')),
+  starts     date not null,
+  ends       date not null,
+  target     numeric,
+  created_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  result     jsonb
+);
+alter table onyx.challenges enable row level security;
+
+create table if not exists onyx.records (
+  id      bigint generated always as identity primary key,
+  crew_id uuid not null references onyx.crews (id) on delete cascade,
+  kind    text not null,
+  user_id uuid,
+  name    text not null,
+  value   numeric not null,
+  at      timestamptz not null default now()
+);
+alter table onyx.records enable row level security;
+create index if not exists records_crew_kind on onyx.records (crew_id, kind, id desc);
+
+create or replace function onyx._owns(p_crew uuid) returns boolean
+language sql stable security definer set search_path = onyx, pg_temp as $$
+  select exists (select 1 from onyx.crews where id = p_crew and owner_id = onyx._uid())
+$$;
+
+create or replace function public.crew_settings(p_crew uuid, p_name text, p_approval boolean) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); n text := onyx._clean(p_name, 32);
+begin
+  if not onyx._owns(p_crew) then raise exception 'forbidden' using errcode = 'PT403'; end if;
+  if n = '' then raise exception 'name' using errcode = 'PT400'; end if;
+  update onyx.crews set name = n, approval = coalesce(p_approval, false) where id = p_crew;
+  return jsonb_build_object('crews', onyx._crews_json(u));
+end $$;
+
+create or replace function public.regen_code(p_crew uuid) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); tries int := 0; ncode text;
+begin
+  if not onyx._owns(p_crew) then raise exception 'forbidden' using errcode = 'PT403'; end if;
+  loop
+    ncode := onyx._new_code();
+    begin
+      update onyx.crews set code = ncode where id = p_crew;
+      exit;
+    exception when unique_violation then
+      tries := tries + 1;
+      if tries > 8 then raise; end if;
+    end;
+  end loop;
+  return jsonb_build_object('crews', onyx._crews_json(u));
+end $$;
+
+create or replace function public.set_announcement(p_crew uuid, p_text text) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare t text := onyx._clean(p_text, 280);
+begin
+  if not onyx._owns(p_crew) then raise exception 'forbidden' using errcode = 'PT403'; end if;
+  update onyx.crews set announcement = t, ann_at = case when t = '' then null else now() end where id = p_crew;
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.set_crew_image(p_crew uuid, p_img text) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+begin
+  if not onyx._owns(p_crew) then raise exception 'forbidden' using errcode = 'PT403'; end if;
+  if p_img is null or p_img = '' then
+    update onyx.crews set image = null, image_at = now() where id = p_crew;
+    return jsonb_build_object('imgv', 0);
+  end if;
+  if length(p_img) > 30000 then raise exception 'too_large' using errcode = 'PT413'; end if;
+  if p_img !~ '^data:image/(jpeg|webp);base64,[A-Za-z0-9+/=]+$' then raise exception 'bad_body' using errcode = 'PT400'; end if;
+  update onyx.crews set image = p_img, image_at = now() where id = p_crew;
+  return jsonb_build_object('imgv', (select (extract(epoch from image_at) * 1000)::bigint from onyx.crews where id = p_crew));
+end $$;
+
+create or replace function public.crew_image(p_crew uuid) returns jsonb
+language plpgsql stable security definer set search_path = onyx, pg_temp as $$
+declare c onyx.crews;
+begin
+  select cr.* into c from onyx.crews cr join onyx.crew_members m on m.crew_id = cr.id and m.user_id = onyx._uid() where cr.id = p_crew;
+  if not found then raise exception 'not_found' using errcode = 'PT404'; end if;
+  return jsonb_build_object('img', c.image, 'imgv', case when c.image is null then 0 else (extract(epoch from c.image_at) * 1000)::bigint end);
+end $$;
+
+create or replace function public.crew_requests(p_crew uuid) returns jsonb
+language plpgsql stable security definer set search_path = onyx, pg_temp as $$
+begin
+  if not onyx._owns(p_crew) then raise exception 'forbidden' using errcode = 'PT403'; end if;
+  return jsonb_build_object('requests', (select coalesce(jsonb_agg(jsonb_build_object(
+    'id', r.user_id, 'name', onyx._name_of(r.user_id), 'at', r.created_at) order by r.created_at), '[]'::jsonb)
+    from onyx.join_requests r where r.crew_id = p_crew));
+end $$;
+
+create or replace function public.decide_request(p_crew uuid, p_user uuid, p_ok boolean) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+begin
+  if not onyx._owns(p_crew) then raise exception 'forbidden' using errcode = 'PT403'; end if;
+  if not exists (select 1 from onyx.join_requests where crew_id = p_crew and user_id = p_user) then
+    raise exception 'not_found' using errcode = 'PT404';
+  end if;
+  if p_ok then
+    if (select count(*) from onyx.crew_members where crew_id = p_crew) >= 100 then raise exception 'full' using errcode = 'PT400'; end if;
+    insert into onyx.crew_members (crew_id, user_id) values (p_crew, p_user) on conflict do nothing;
+  end if;
+  delete from onyx.join_requests where crew_id = p_crew and user_id = p_user;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- A member's total for one challenge, worked out from the per-day rows in their shared summary.
+create or replace function onyx._chal_score(c onyx.challenges, p_user uuid) returns numeric
+language plpgsql stable security definer set search_path = onyx, pg_temp as $$
+declare lo int := c.starts - date '1970-01-01'; hi int := c.ends - date '1970-01-01'; sm jsonb; v numeric := 0;
+begin
+  select summary into sm from onyx.board where user_id = p_user;
+  if sm is null then return 0; end if;
+  if c.metric = 'pbs' then
+    select count(*) into v from jsonb_array_elements(coalesce(sm -> 'pbd', '[]'::jsonb)) e
+      where jsonb_typeof(e) = 'number' and (e #>> '{}')::numeric between lo and hi;
+    return v;
+  end if;
+  select coalesce(sum((e -> (case c.metric when 'sessions' then 1 when 'volume' then 2 when 'sets' then 3 else 4 end) #>> '{}')::numeric), 0) into v
+    from jsonb_array_elements(coalesce(sm -> 'days', '[]'::jsonb)) e
+    where jsonb_typeof(e) = 'array' and (e ->> 0)::numeric between lo and hi;
+  return v;
+end $$;
+
+create or replace function onyx._chal_scores(c onyx.challenges) returns jsonb
+language sql stable security definer set search_path = onyx, pg_temp as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', t.user_id, 'name', t.name, 'v', t.v) order by t.v desc, t.name), '[]'::jsonb)
+  from (select m.user_id, onyx._name_of(m.user_id) as name, onyx._chal_score(c, m.user_id) as v
+          from onyx.crew_members m where m.crew_id = c.crew_id) t
+$$;
+
+create or replace function public.create_challenge(p_crew uuid, p_name text, p_metric text, p_starts date, p_ends date, p_target numeric default null) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); n text := onyx._clean(p_name, 40);
+begin
+  if not exists (select 1 from onyx.crew_members where crew_id = p_crew and user_id = u) then
+    raise exception 'not_found' using errcode = 'PT404';
+  end if;
+  if n = '' or p_metric not in ('sessions', 'volume', 'sets', 'minutes', 'pbs') or p_starts is null or p_ends is null
+     or p_ends < p_starts or p_ends - p_starts > 60 or p_starts < current_date - 14 or p_starts > current_date + 60
+     or (p_target is not null and (p_target <= 0 or p_target > 1000000000)) then
+    raise exception 'bad_body' using errcode = 'PT400';
+  end if;
+  if (select count(*) from onyx.challenges where crew_id = p_crew and ends >= current_date - 1) >= 6 then
+    raise exception 'limit' using errcode = 'PT400';
+  end if;
+  insert into onyx.challenges (crew_id, name, metric, starts, ends, target, created_by)
+    values (p_crew, n, p_metric, p_starts, p_ends, p_target, u);
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.delete_challenge(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); c onyx.challenges;
+begin
+  select * into c from onyx.challenges where id = p_id;
+  if not found or not exists (select 1 from onyx.crew_members where crew_id = c.crew_id and user_id = u) then
+    raise exception 'not_found' using errcode = 'PT404';
+  end if;
+  if c.created_by is distinct from u and not onyx._owns(c.crew_id) then raise exception 'forbidden' using errcode = 'PT403'; end if;
+  delete from onyx.challenges where id = p_id;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Live scores while a challenge runs. A day after it ends the final result is frozen and kept for good.
+create or replace function public.crew_challenges(p_crew uuid) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); c onyx.challenges; sc jsonb; out jsonb := '[]'::jsonb;
+begin
+  if not exists (select 1 from onyx.crew_members where crew_id = p_crew and user_id = u) then
+    raise exception 'not_found' using errcode = 'PT404';
+  end if;
+  for c in select * from onyx.challenges where crew_id = p_crew and result is null and ends < current_date - 1 loop
+    sc := onyx._chal_scores(c);
+    update onyx.challenges set result = jsonb_build_object('scores', sc,
+      'winner', case when jsonb_array_length(sc) > 0 and (sc -> 0 ->> 'v')::numeric > 0 then sc -> 0 else null end)
+     where id = c.id;
+  end loop;
+  for c in select * from onyx.challenges where crew_id = p_crew order by ends desc, created_at desc limit 30 loop
+    out := out || jsonb_build_array(jsonb_build_object(
+      'id', c.id, 'name', c.name, 'metric', c.metric, 'starts', c.starts, 'ends', c.ends, 'target', c.target,
+      'by', c.created_by, 'byName', case when c.created_by is null then '' else onyx._name_of(c.created_by) end,
+      'mine', c.created_by = u,
+      'final', c.result is not null,
+      'scores', coalesce(c.result -> 'scores', onyx._chal_scores(c)),
+      'winner', c.result -> 'winner'));
+  end loop;
+  return jsonb_build_object('challenges', out, 'owner', onyx._owns(p_crew), 'today', current_date);
+end $$;
+
+-- Records are only ever added to: when someone beats one, the old holder stays in the history.
+create or replace function public.crew_hof(p_crew uuid) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); k text; best record; cur numeric; rec jsonb := '{}'::jsonb; wins jsonb;
+begin
+  if not exists (select 1 from onyx.crew_members where crew_id = p_crew and user_id = u) then
+    raise exception 'not_found' using errcode = 'PT404';
+  end if;
+  foreach k in array array['squat', 'bench', 'deadlift', 'ohp', 'streak', 'day_volume', 'total_volume', 'workouts'] loop
+    select t.user_id, t.v into best from (
+      select m.user_id, m.joined_at,
+        case k
+          when 'streak' then onyx._jnum(b.summary -> 'streak', 2000)
+          when 'total_volume' then onyx._jnum(b.summary -> 'total', 1e10)
+          when 'workouts' then onyx._jnum(b.summary -> 'workouts', 1e6)
+          when 'day_volume' then coalesce((select max((e -> 2 #>> '{}')::numeric) from jsonb_array_elements(coalesce(b.summary -> 'days', '[]'::jsonb)) e
+                                            where jsonb_typeof(e) = 'array'), 0)
+          else onyx._jnum(b.summary -> 'lifts' -> k, 1500) end as v
+        from onyx.crew_members m join onyx.board b on b.user_id = m.user_id where m.crew_id = p_crew) t
+      where t.v > 0 order by t.v desc, t.joined_at limit 1;
+    if found then
+      select coalesce(max(value), 0) into cur from onyx.records where crew_id = p_crew and kind = k;
+      if best.v > cur then
+        insert into onyx.records (crew_id, kind, user_id, name, value) values (p_crew, k, best.user_id, onyx._name_of(best.user_id), best.v);
+      end if;
+    end if;
+  end loop;
+  select coalesce(jsonb_object_agg(x.kind, x.h), '{}'::jsonb) into rec from (
+    select r.kind, jsonb_agg(jsonb_build_object('id', r.user_id, 'name', r.name, 'v', r.value,
+             'at', to_char(r.at at time zone 'UTC', 'YYYY-MM-DD')) order by r.id desc) as h
+      from (select *, row_number() over (partition by kind order by id desc) as rn from onyx.records where crew_id = p_crew) r
+     where r.rn <= 6 group by r.kind) x;
+  select coalesce(jsonb_agg(jsonb_build_object('name', c.name, 'metric', c.metric, 'ends', c.ends, 'winner', c.result -> 'winner')
+           order by c.ends desc), '[]'::jsonb) into wins
+    from (select * from onyx.challenges where crew_id = p_crew and result is not null order by ends desc limit 20) c;
+  return jsonb_build_object('records', rec, 'winners', wins);
+end $$;
+
 create or replace function public.set_avatar(p_img text) returns jsonb
 language plpgsql security definer set search_path = onyx, pg_temp as $$
 declare u uuid := onyx._uid();
@@ -705,7 +982,9 @@ begin
               and p.proname in ('me', 'set_profile', 'my_crews', 'create_crew', 'join_crew', 'leave_crew',
                                 'remove_member', 'crew_board', 'post_summary', 'invite_info', 'put_docs', 'get_docs',
                                 'share_sessions', 'unshare_all', 'crew_feed', 'get_shared', 'add_comment',
-                                'delete_comment', 'my_activity', 'react', 'set_avatar', 'crew_avatars', 'crew_community')
+                                'delete_comment', 'my_activity', 'react', 'set_avatar', 'crew_avatars', 'crew_community',
+                                'crew_settings', 'regen_code', 'set_announcement', 'set_crew_image', 'crew_image', 'crew_requests',
+                                'decide_request', 'create_challenge', 'delete_challenge', 'crew_challenges', 'crew_hof')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname = 'invite_info' then

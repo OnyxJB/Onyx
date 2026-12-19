@@ -146,9 +146,10 @@ async function sbLogin(b){
 async function sbFinishLogin(invite,name){
   if(name){try{await sbRpc('set_profile',{p_name:name})}catch(e){}}
   let joined=null;
-  if(invite){try{const j=await sbRpc('join_crew',{p_code:invite},{ctx:'join'});joined=j.id}catch(e){}}
+  let pending=null;
+  if(invite){try{const j=await sbRpc('join_crew',{p_code:invite},{ctx:'join'});joined=j.id||null;if(j.pending)pending=j.name||'the crew'}catch(e){}}
   const me=await sbRpc('me');
-  return {user:me.user,crews:me.crews,joined};
+  return {user:me.user,crews:me.crews,joined,pending};
 }
 async function sbPassword(b){
   const cur=String(b.current||''),pw=String(b.password||'');
@@ -193,6 +194,23 @@ async function api(method,url,body){
     if((m=u.match(/^\/api\/shared\/([^/]+)\/([^/]+)$/)))return await sbRpc('get_shared',{p_owner:decodeURIComponent(m[1]),p_wid:decodeURIComponent(m[2])})
     if((m=u.match(/^\/api\/comments\/(\d+)$/)))return await sbRpc('delete_comment',{p_id:+m[1]})
     if(u==='/api/share'){await sbRpc('share_sessions',{p:(body||{}).items||[]});return {ok:true}}
+    if((m=u.match(/^\/api\/crewadmin\/([^/]+)\/([a-z]+)$/))){
+      const id=decodeURIComponent(m[1]),b=body||{};
+      if(m[2]==='settings')return await sbRpc('crew_settings',{p_crew:id,p_name:b.name,p_approval:!!b.approval});
+      if(m[2]==='code')return await sbRpc('regen_code',{p_crew:id});
+      if(m[2]==='announce')return await sbRpc('set_announcement',{p_crew:id,p_text:b.text||''});
+      if(m[2]==='image')return await sbRpc('set_crew_image',{p_crew:id,p_img:b.img||''});
+      if(m[2]==='requests'&&method==='GET')return await sbRpc('crew_requests',{p_crew:id});
+      if(m[2]==='decide')return await sbRpc('decide_request',{p_crew:id,p_user:b.user,p_ok:!!b.ok});
+    }
+    if((m=u.match(/^\/api\/crewimg\/([^/]+)$/)))return await sbRpc('crew_image',{p_crew:decodeURIComponent(m[1])});
+    if((m=u.match(/^\/api\/challenges\/([^/]+)$/))){
+      if(method==='GET')return await sbRpc('crew_challenges',{p_crew:decodeURIComponent(m[1])});
+      const b=body||{};
+      return await sbRpc('create_challenge',{p_crew:decodeURIComponent(m[1]),p_name:b.name,p_metric:b.metric,p_starts:b.starts,p_ends:b.ends,p_target:b.target==null||b.target===''?null:b.target});
+    }
+    if((m=u.match(/^\/api\/challenge\/([^/]+)$/)))return await sbRpc('delete_challenge',{p_id:decodeURIComponent(m[1])});
+    if((m=u.match(/^\/api\/hof\/([^/]+)$/)))return await sbRpc('crew_hof',{p_crew:decodeURIComponent(m[1])});
     if(u==='/api/react'){return await sbRpc('react',{p_owner:(body||{}).owner,p_wid:(body||{}).wid,p_kind:(body||{}).kind})}
     if(u==='/api/avatar'){return await sbRpc('set_avatar',{p_img:(body||{}).img||''})}
     if((m=u.match(/^\/api\/community\/([^/]+)$/))){const q=new URLSearchParams(url.split('?')[1]||'');return await sbRpc('crew_community',{p_crew:decodeURIComponent(m[1]),p_week:q.get('w'),p_month:q.get('m')})}

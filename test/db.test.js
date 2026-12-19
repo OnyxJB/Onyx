@@ -362,6 +362,109 @@ module.exports = async function run() {
   ok(r.status === 404, 'a stranger cannot read crew community counts', r);
   await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_r2', remove: true }] });
 
+  section('crew admin, challenges and hall of fame');
+  const todayN = Math.floor(Date.now() / 864e5), todayD = new Date().toISOString().slice(0, 10);
+  const dayStr = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
+  r = await rpc(db, bob, 'set_announcement', { p_crew: crew2.id, p_text: 'hi' });
+  ok(r.status === 403, 'only the admin can pin an announcement', r);
+  r = await rpc(db, dave, 'set_announcement', { p_crew: crew2.id, p_text: 'Leg day Friday, no excuses' });
+  r = await rpc(db, bob, 'crew_board', { p_id: crew2.id });
+  ok(r.body.crew.announcement === 'Leg day Friday, no excuses' && r.body.crew.approval === false, 'members see the pinned announcement', r.body.crew);
+  r = await rpc(db, bob, 'crew_settings', { p_crew: crew2.id, p_name: 'x', p_approval: true });
+  ok(r.status === 403, 'only the admin can change crew settings', r);
+  r = await rpc(db, dave, 'crew_settings', { p_crew: crew2.id, p_name: 'Iron Crew', p_approval: true });
+  ok(r.status === 200 && r.body.crews.some((c) => c.name === 'Iron Crew'), 'admin renames the crew and turns on approval', r);
+  const joined = await rpc(db, erin, 'join_crew', { p_code: crew2.code });
+  ok(joined.status === 200 && joined.body.pending === true, 'with approval on, joining only sends a request', joined);
+  r = await rpc(db, erin, 'crew_board', { p_id: crew2.id });
+  ok(r.status === 404, 'a pending member sees nothing of the crew', r);
+  r = await rpc(db, bob, 'crew_requests', { p_crew: crew2.id });
+  ok(r.status === 403, 'members cannot see join requests');
+  r = await rpc(db, dave, 'crew_requests', { p_crew: crew2.id });
+  ok(r.body.requests.length === 1 && r.body.requests[0].id === erin, 'admin sees the request', r.body);
+  r = await rpc(db, dave, 'crew_board', { p_id: crew2.id });
+  ok(r.body.crew.pending === 1, 'the board shows the pending count to the admin');
+  r = await rpc(db, bob, 'decide_request', { p_crew: crew2.id, p_user: erin, p_ok: true });
+  ok(r.status === 403, 'members cannot approve requests');
+  r = await rpc(db, dave, 'decide_request', { p_crew: crew2.id, p_user: erin, p_ok: true });
+  r = await rpc(db, erin, 'crew_board', { p_id: crew2.id });
+  ok(r.status === 200, 'an approved request becomes a member');
+  await rpc(db, erin, 'leave_crew', { p_id: crew2.id });
+  await rpc(db, erin, 'join_crew', { p_code: crew2.code });
+  r = await rpc(db, dave, 'decide_request', { p_crew: crew2.id, p_user: erin, p_ok: false });
+  r = await rpc(db, erin, 'crew_board', { p_id: crew2.id });
+  ok(r.status === 404, 'a declined request stays out');
+  await rpc(db, dave, 'crew_settings', { p_crew: crew2.id, p_name: 'Iron Crew', p_approval: false });
+  const oldCode = crew2.code;
+  r = await rpc(db, bob, 'regen_code', { p_crew: crew2.id });
+  ok(r.status === 403, 'members cannot regenerate the code');
+  r = await rpc(db, dave, 'regen_code', { p_crew: crew2.id });
+  const newCode = r.body.crews.find((c) => c.id === crew2.id).code;
+  ok(newCode && newCode !== oldCode, 'admin regenerates the invite code', r.body);
+  r = await rpc(db, erin, 'join_crew', { p_code: oldCode });
+  ok(r.status === 404, 'the old code stops working');
+  const img = 'data:image/jpeg;base64,' + 'B'.repeat(300);
+  r = await rpc(db, dave, 'set_crew_image', { p_crew: crew2.id, p_img: img });
+  ok(r.status === 200 && r.body.imgv > 0, 'admin sets a crew picture', r);
+  r = await rpc(db, bob, 'crew_image', { p_crew: crew2.id });
+  ok(r.body.img === img, 'members can fetch the crew picture');
+  r = await rpc(db, bob, 'set_crew_image', { p_crew: crew2.id, p_img: img });
+  ok(r.status === 403, 'members cannot change the crew picture');
+  r = await rpc(db, dave, 'set_crew_image', { p_crew: crew2.id, p_img: 'data:text/html;base64,AA' });
+  ok(r.status === 400, 'a non-image crew picture is rejected');
+  // challenges
+  await rpc(db, alice, 'post_summary', { p: { wk: todayD, workouts: 9, total: 90000, streak: 4, lifts: { squat: 150, bench: 100 },
+    days: [[todayN - 2, 1, 5000, 10, 40, 150, 0, 0, 0], [todayN - 1, 1, 6000, 12, 50, 0, 100, 0, 0]], pbd: [todayN - 1, todayN - 1] } });
+  await rpc(db, bob, 'post_summary', { p: { wk: todayD, workouts: 3, total: 30000, streak: 1, lifts: { squat: 160 },
+    days: [[todayN - 1, 1, 9000, 12, 30, 160, 0, 0, 0]], pbd: [] } });
+  r = await rpc(db, erin, 'create_challenge', { p_crew: crew2.id, p_name: 'x', p_metric: 'volume', p_starts: todayD, p_ends: todayD });
+  ok(r.status === 404, 'a stranger cannot create a challenge');
+  r = await rpc(db, bob, 'create_challenge', { p_crew: crew2.id, p_name: 'Bad', p_metric: 'steps', p_starts: dayStr(todayN - 3), p_ends: todayD });
+  ok(r.status === 400, 'an unknown challenge category is rejected');
+  r = await rpc(db, bob, 'create_challenge', { p_crew: crew2.id, p_name: 'Bad', p_metric: 'volume', p_starts: dayStr(todayN + 5), p_ends: dayStr(todayN + 2) });
+  ok(r.status === 400, 'a challenge cannot end before it starts');
+  r = await rpc(db, bob, 'create_challenge', { p_crew: crew2.id, p_name: 'Bad', p_metric: 'volume', p_starts: todayD, p_ends: dayStr(todayN + 90) });
+  ok(r.status === 400, 'a challenge cannot run longer than 60 days');
+  r = await rpc(db, bob, 'create_challenge', { p_crew: crew2.id, p_name: 'Volume week', p_metric: 'volume', p_starts: dayStr(todayN - 3), p_ends: dayStr(todayN + 4), p_target: 20000 });
+  ok(r.status === 200, 'a member creates a challenge', r);
+  await rpc(db, alice, 'create_challenge', { p_crew: crew2.id, p_name: 'PB hunt', p_metric: 'pbs', p_starts: dayStr(todayN - 3), p_ends: dayStr(todayN + 4) });
+  r = await rpc(db, alice, 'crew_challenges', { p_crew: crew2.id });
+  const vw = r.body.challenges.find((c) => c.name === 'Volume week'), pb = r.body.challenges.find((c) => c.name === 'PB hunt');
+  ok(vw && vw.scores[0].name === 'Alice' && vw.scores[0].v === 11000 && vw.scores[1].name === 'Bob' && vw.scores[1].v === 9000, 'volume scores come from the per-day rows', vw && vw.scores);
+  ok(pb.scores.find((x) => x.name === 'Alice').v === 2, 'PB challenge counts personal bests in the window', pb.scores);
+  ok(vw.final === false && vw.target === 20000, 'a running challenge is not final');
+  r = await rpc(db, erin, 'crew_challenges', { p_crew: crew2.id });
+  ok(r.status === 404, 'a stranger cannot read challenges');
+  r = await rpc(db, bob, 'delete_challenge', { p_id: pb.id });
+  ok(r.status === 403, 'only the creator or admin can delete a challenge', r);
+  r = await rpc(db, dave, 'delete_challenge', { p_id: pb.id });
+  ok(r.status === 200, 'the admin can delete a challenge');
+  // finished challenge freezes its result
+  await db.query(`insert into onyx.challenges (crew_id, name, metric, starts, ends, created_by) values ($1, 'Old sets', 'sets', $2, $3, $4)`,
+    [crew2.id, dayStr(todayN - 6), dayStr(todayN - 5), bob]);
+  await db.query(`update onyx.board set summary = jsonb_set(summary, '{days}', $2::jsonb) where user_id = $1`, [bob, JSON.stringify([[todayN - 6, 1, 100, 20, 30, 0, 0, 0, 0]])]);
+  r = await rpc(db, alice, 'crew_challenges', { p_crew: crew2.id });
+  const oldc = r.body.challenges.find((c) => c.name === 'Old sets');
+  ok(oldc.final === true && oldc.winner && oldc.winner.name === 'Bob' && oldc.winner.v === 20, 'a finished challenge keeps its winner', oldc);
+  await db.query(`update onyx.board set summary = jsonb_set(summary, '{days}', '[]'::jsonb) where user_id = $1`, [bob]);
+  r = await rpc(db, alice, 'crew_challenges', { p_crew: crew2.id });
+  ok(r.body.challenges.find((c) => c.name === 'Old sets').winner.v === 20, 'the frozen result does not change afterwards');
+  // hall of fame
+  r = await rpc(db, alice, 'crew_hof', { p_crew: crew2.id });
+  ok(r.status === 200 && r.body.records.squat[0].name === 'Bob' && r.body.records.squat[0].v === 160, 'hall of fame holds the best squat', r.body);
+  ok(r.body.records.bench[0].name === 'Alice' && r.body.records.streak[0].v === 4, 'hall of fame holds other records', r.body.records);
+  ok(r.body.winners.some((w) => w.name === 'Old sets' && w.winner.name === 'Bob'), 'hall of fame lists challenge winners', r.body.winners);
+  await rpc(db, alice, 'post_summary', { p: { wk: todayD, workouts: 9, total: 90000, streak: 4, lifts: { squat: 170, bench: 100 }, days: [], pbd: [] } });
+  r = await rpc(db, bob, 'crew_hof', { p_crew: crew2.id });
+  ok(r.body.records.squat[0].name === 'Alice' && r.body.records.squat[0].v === 170 && r.body.records.squat[1].name === 'Bob', 'a beaten record keeps its previous holder in the history', r.body.records.squat);
+  await rpc(db, alice, 'post_summary', { p: { wk: todayD, workouts: 9, total: 90000, streak: 4, lifts: { squat: 100 }, days: [], pbd: [] } });
+  r = await rpc(db, bob, 'crew_hof', { p_crew: crew2.id });
+  ok(r.body.records.squat[0].v === 170, 'a record is never lowered');
+  r = await rpc(db, erin, 'crew_hof', { p_crew: crew2.id });
+  ok(r.status === 404, 'a stranger cannot read the hall of fame');
+  r = await rpc(db, alice, 'my_activity');
+  ok(Array.isArray(r.body.reactions) && typeof r.body.rcount === 'number', 'activity carries reactions');
+
   section('the API cannot reach private things');
   const attempts = [
     ['direct table read', `select * from onyx.docs`],
@@ -372,6 +475,9 @@ module.exports = async function run() {
     ['direct delete', `delete from onyx.docs`],
     ['helper function', `select onyx._crews_json('${alice}')`],
     ['helper uid', `select onyx._uid()`],
+    ['challenges read', `select * from onyx.challenges`],
+    ['records read', `select * from onyx.records`],
+    ['join requests read', `select * from onyx.join_requests`],
     ['auth.users read', `select email from auth.users`],
   ];
   for (const role of ['anon', 'authenticated']) {

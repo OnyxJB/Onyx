@@ -388,3 +388,13 @@ body.resting .main{padding-bottom:calc(var(--nav-h) + 110px + env(safe-area-inse
 .avedit{position:absolute;right:-4px;bottom:-4px;width:34px;height:34px;border-radius:50%;background:var(--gold-grad);color:#171100;display:grid;place-items:center;cursor:pointer;border:2px solid #000}
 .avedit svg{width:16px;height:16px}
 .crew-li .av{margin-right:2px}
+/* ---- phase 3 ---- */
+.achgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.ach{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding:14px 8px;border-radius:14px;border:1px solid var(--line);background:#0f0f0f;opacity:.62}
+.ach.on{opacity:1;border-color:var(--line-gold);background:linear-gradient(160deg,rgba(212,175,55,.12),rgba(212,175,55,.03));box-shadow:0 0 24px rgba(212,175,55,.1)}
+.ach .achi{width:34px;height:34px;display:grid;place-items:center;color:var(--faint)}
+.ach.on .achi{color:var(--gold)}
+.ach .achi svg{width:26px;height:26px}
+.ach .achl{font-weight:700;font-size:13.5px;line-height:1.2}
+.ach .achs{font-size:11.5px;color:var(--muted)}
+.av img{width:100%;height:100%;object-fit:cover;display:block}

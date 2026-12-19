@@ -181,7 +181,7 @@ function vAccount(){
    <div class="stack" style="gap:4px"><span class="label">Email</span><div class="muted" style="font-size:14px">${esc(profile().email)}</div></div>
    <div class="stack" style="gap:6px"><span class="label">Change password</span><input class="field" id="pwCur" type="password" placeholder="Current password" autocomplete="current-password" aria-label="Current password"><div class="row" style="gap:8px"><input class="field" id="pwNew" type="password" placeholder="New password (8 or more characters)" autocomplete="new-password" aria-label="New password"><button class="btn sm" data-a="changePw">Update</button></div></div>
    <button class="btn dark" data-a="logout">Sign out</button></div></div>
-  ${cloud?shareCard():''}
+  ${cloud?shareCard()+notifyCard():''}
   <div class="card"><h3 style="margin-bottom:12px">Training settings</h3><div class="stack">
    <label class="stack" style="gap:6px"><span class="label">Default rest timer</span><div class="row wrap" style="gap:6px">${[60,90,120,150,180,240].map(v=>`<button class="pill" data-a="setRest" data-v="${v}" aria-pressed="${s.rest===v}">${fmtClock(v)}</button>`).join('')}</div></label>
    <label class="stack" style="gap:6px"><span class="label">Weight step (kg)</span><div class="row wrap" style="gap:6px">${[1,1.25,2.5,5].map(v=>`<button class="pill" data-a="setStep" data-v="${v}" aria-pressed="${s.step===v}">${v}</button>`).join('')}</div></label>

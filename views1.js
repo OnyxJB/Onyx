@@ -238,13 +238,15 @@ function openFinishSheet(){
     const res=finishWorkout({day,durationSec:mins*60,notes:$('#fnote',sh).value.trim(),startedAt,private:$('#fpriv',sh).checked});
     if(!res){toast('Tick at least one set before saving');return}
     closeSheet();S.ui.sid=res.w.id;S.ui.edit=false;
-    if(res.evs.length)openCelebrate(res);else{toast('Workout saved. Nice work.');go('history')}
+    if(res.evs.length||(typeof newMilestones==='function'&&newMilestones(res.w.id).length))openCelebrate(res);else{toast('Workout saved. Nice work.');go('history')}
   };
 }
 function openCelebrate(res){
   const evs=res.evs,byEx={};evs.forEach(e=>(byEx[e.exId]=byEx[e.exId]||[]).push(e));
+  const ms=typeof newMilestones==='function'?newMilestones(res.w.id):[];
   vib([80,50,80,50,200]);
-  openSheet(`<div class="celebrate"><div class="pbmark" style="margin:0 auto 12px;width:64px;height:64px">${ic('trophy',34)}</div><div class="big">${evs.length} NEW PERSONAL BEST${evs.length>1?'S':''}</div><div class="muted" style="margin-top:8px">${esc(res.w.name)} is saved. Your records are updated.</div></div>
+  openSheet(`<div class="celebrate"><div class="pbmark" style="margin:0 auto 12px;width:64px;height:64px">${ic('trophy',34)}</div><div class="big">${evs.length?evs.length+' NEW PERSONAL BEST'+(evs.length>1?'S':''):'MILESTONE UNLOCKED'}</div><div class="muted" style="margin-top:8px">${esc(res.w.name)} is saved. Your records are updated.</div></div>
    <div class="list" style="margin:16px 0">${Object.entries(byEx).map(([id,list])=>`<div class="li" style="align-items:flex-start"><div class="pbmark">${ic('star')}</div><div class="grow"><div class="t">${esc(exInfo(id).name)}</div>${list.map(e=>`<div class="s"><span class="gold">${PB_LABEL[e.type]}</span> · ${pbText(e)} ${e.prev!=null?`<span class="delta up">${pbDelta(e)}</span>`:''}</div>`).join('')}</div></div>`).join('')}</div>
+   ${ms.length?`<div class="card gold" style="margin-bottom:14px"><div class="label" style="margin-bottom:6px">Milestone${ms.length>1?'s':''}</div>${ms.map(a=>`<div class="row" style="gap:8px;padding:4px 0">${ic('star')}<b>${esc(a.label)}</b></div>`).join('')}</div>`:''}
    <button class="btn big" data-a="celebDone">View workout</button>`);
 }

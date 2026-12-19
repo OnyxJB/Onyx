@@ -56,7 +56,8 @@ function boardSummary(){
   const pbd=pbAll.map(e=>dn(e.date)).filter(n=>n>=t0).slice(0,80);
   const bw=Number(settings().bodyweight)||0;
   return {v:2,wk,target,workouts:sessions.length,weekN,weekVol:Math.round(weekVol),total:Math.round(total),streak,lastDay,lifts,pbs,live,
-    days,pbd,pbn:pbAll.length,sets,mins:Math.round(secs/60),bw};
+    days,pbd,pbn:pbAll.length,sets,mins:Math.round(secs/60),bw,
+    ach:typeof achievements==='function'?achievements().filter(a=>a.day).map(a=>[a.id,a.day]):[]};
 }
 function boardDirty(){
   if(typeof shareDirty==='function')shareDirty();
@@ -87,6 +88,7 @@ async function crewLoad(full){
       S.crewData=d;const m={};
       d.members.forEach(x=>{m[x.id]={...(x.summary||{}),name:x.name,wk:(x.summary&&x.summary.wk)||''}});
       S.board=m;S.boardState='ok';avSync(d.members.map(x=>({id:x.id,av:x.av})));
+      if(typeof crewAfterLoad==='function')crewAfterLoad(d);
       const i=S.crews.findIndex(c=>c.id===S.crewId);if(i>=0)S.crews[i]=d.crew;
     }catch(e){
       if(e.status===404&&!full){return crewLoad(true)} // removed from the crew, or it was deleted
@@ -138,7 +140,7 @@ function vCrew(){
   if(S.ui.shared)return vShared();
   const crew=curCrew();
   if(!S.crews.length){
-    return `<div class="wrap"><div class="sec-h"><h2>Crew</h2></div><div class="stack">
+    return `<div class="wrap"><div class="sec-h"><h2>Leaderboard</h2></div><div class="stack">${pendingCard()}
      <div class="card gold"><h3 style="margin-bottom:6px">Start a crew</h3><div class="muted" style="font-size:13px;margin-bottom:12px">Make a crew, send the invite link to your friends and see each other's weekly volume, streaks and lifts live.</div>
       <div class="row" style="gap:8px"><input class="field" id="crewNewName" maxlength="32" placeholder="Crew name" aria-label="Crew name"><button class="btn sm" data-a="createCrew">Create</button></div></div>
      <div class="card"><h3 style="margin-bottom:6px">Join a crew</h3><div class="muted" style="font-size:13px;margin-bottom:12px">Open the invite link a friend sent you, or enter their code.</div>
@@ -147,7 +149,7 @@ function vCrew(){
   const rows=crewRows();
   const pills=S.crews.length>1?`<div class="chips">${S.crews.map(c=>`<button class="pill" data-a="selectCrew" data-id="${esc(c.id)}" aria-pressed="${c.id===S.crewId}">${esc(c.name)}</button>`).join('')}</div>`:'';
   const canShare=!!navigator.share;
-  const invite=`<div class="card gold"><div class="row sb" style="align-items:flex-start"><div><div class="label">Invite friends to</div><h3 style="margin-top:4px">${esc(crew.name)}</h3></div><span class="chip">${crew.members} member${crew.members===1?'':'s'}</span></div>
+  const invite=`<div class="card gold"><div class="row sb" style="align-items:flex-start"><div class="row" style="gap:12px">${crewImgHTML(crew,44)}<div><div class="label">Invite friends to</div><h3 style="margin-top:4px">${esc(crew.name)}</h3></div></div><span class="chip">${crew.members} member${crew.members===1?'':'s'}</span></div>
    <div class="row" style="gap:8px;margin-top:12px"><div class="field invite-url"><span class="ell">${esc(inviteURL(crew).replace(/^https?:\/\//,''))}</span></div><button class="btn sm" data-a="copyInvite">Copy</button>${canShare?`<button class="btn ghost sm" data-a="shareInvite">Share</button>`:''}</div>
    <div class="muted" style="font-size:12px;margin-top:8px">Anyone with this link can sign up or sign in and join. Code ${esc(crew.code)}</div></div>`;
   const feed=[];
@@ -159,8 +161,8 @@ function vCrew(){
     :`<div class="row" style="justify-content:center;gap:18px"><button class="link" data-a="crewMore">Create or join another crew</button><button class="link" data-a="leaveAsk">Leave this crew</button></div>`;
   const note=shareOn()?'Your name and training totals are shared with this crew, plus the workouts you have not marked private (exercises, sets and weights, never your notes). Crew members can react and comment. Change this in Profile, Settings.'
     :'Only your name and training totals are shared with this crew. Your workouts are not shared. You can turn sharing on in Profile, Settings.';
-  return `<div class="wrap"><div class="sec-h"><h2>Leaderboard</h2>${nowN?`<span class="live"><i></i>${nowN} training now</span>`:`<span class="muted" style="font-size:12px">${rows.length} on the board</span>`}</div>
-   <div class="stack">${pills}${lbView()}${feedCard}${invite}
+  return `<div class="wrap"><div class="sec-h"><h2>Leaderboard</h2><div class="row" style="gap:10px">${nowN?`<span class="live"><i></i>${nowN} training now</span>`:`<span class="muted" style="font-size:12px">${rows.length} on the board</span>`}${crew.owner?`<button class="btn dark sm" data-a="manageOpen">Manage${crew.pending?` (${crew.pending})`:''}</button>`:''}</div></div>
+   <div class="stack">${pills}${announceHTML()}${lbTabs()}${lbBody(feedCard)}${invite}
    <div class="muted" style="font-size:12px;text-align:center;padding:4px 8px">${note}</div>${leave}</div></div>`;
 }
 function crewCard(){
@@ -170,15 +172,7 @@ function crewCard(){
   return `<div class="card"><div class="sec-h" style="margin:0 0 4px"><h2 style="font-size:22px">${esc((curCrew()||{name:'Crew'}).name)} this week</h2><button data-a="nav" data-r="crew">Leaderboard</button></div>
    <div class="list">${rows.slice(0,3).map((r,i)=>crewRowHTML(r,i,'vol')).join('')}</div></div>`;
 }
-function openCrewMember(id){
-  const r=crewRows().find(x=>x.id===id);if(!r)return;
-  const l=r.lifts,lifts=Object.keys(BIG).filter(k=>l[k]),owner=S.crewData&&S.crewData.crew.owner;
-  openSheet(`<div class="row" style="margin-bottom:12px"><div class="rank r1" style="flex:none">${esc(r.name.slice(0,1).toUpperCase())}</div><div class="grow"><h2 style="margin:0;font-size:28px">${esc(r.name)}</h2><div class="muted" style="font-size:12.5px">${r.live?`<span class="live"><i></i>Training now</span> · ${esc(r.live.name)}${r.live.ex?' · '+esc(r.live.ex):''}`:r.lastDay?`Last trained ${fmtDate(r.lastDay)}`:'No workouts yet'}</div></div></div>
-   <div class="stats"><div class="card stat" style="background:#0f0f0f"><div class="num" style="font-size:26px">${r.weekN}</div><div class="label">Sessions this week</div></div><div class="card stat" style="background:#0f0f0f"><div class="num" style="font-size:26px">${fmtVol(r.weekVol)}</div><div class="label">kg this week</div></div><div class="card stat" style="background:#0f0f0f"><div class="num" style="font-size:26px">${r.streak}</div><div class="label">Week streak</div></div></div>
-   <div class="card" style="margin-top:12px"><div class="label" style="margin-bottom:8px">Best estimated 1RM</div>${lifts.length?`<div class="list">${lifts.map(k=>`<div class="li" style="padding:10px 2px"><div class="grow t">${BIG_LABEL[k]}</div><div class="r num" style="font-size:20px">${fmtNum(l[k],1)} kg</div></div>`).join('')}</div>`:`<div class="muted" style="font-size:13px">No squat, bench, deadlift or press logged yet.</div>`}</div>
-   ${r.pbs.length?`<div class="card" style="margin-top:12px"><div class="label" style="margin-bottom:8px">Recent personal bests</div><div class="list">${r.pbs.map(b=>`<div class="li" style="padding:10px 2px"><div class="pbmark">${ic('trophy')}</div><div class="grow"><div class="t ell">${esc(b.n)}</div><div class="s">${esc(b.t)} · ${fmtDateShort(b.d)}</div></div></div>`).join('')}</div></div>`:''}
-   <div class="foot"><div class="row" style="gap:8px"><button class="btn ghost grow" data-a="closeSheet">Close</button>${owner&&!r.me?`<button class="btn danger grow" data-a="removeMember" data-id="${esc(r.id)}">Remove from crew</button>`:''}</div></div>`);
-}
+function openCrewMember(id){openMemberProfile(id)}
 function openCrewMore(){
   openSheet(`<h2>Crews</h2><div class="stack">
    <div class="card"><h3 style="margin-bottom:8px">Create a crew</h3><div class="row" style="gap:8px"><input class="field" id="crewNewName" maxlength="32" placeholder="Crew name" aria-label="Crew name"><button class="btn sm" data-a="createCrew">Create</button></div></div>
@@ -195,7 +189,7 @@ const CREW_A={
  },
  async joinCrew(){
   const n=$('#crewJoinCode'),v=n&&n.value.trim();if(!v){toast('Enter the invite code');return}
-  try{const r=await api('POST','/api/crews/join',{code:v});S.crews=r.crews;S.crewId=r.id;ls.set('onyx:crew',r.id);closeSheet();toast('You joined the crew');await crewLoad();boardNow();go('crew');render()}
+  try{const r=await api('POST','/api/crews/join',{code:v});if(r.pending){closeSheet();notePending(r.name);S.crews=r.crews;render();return}S.crews=r.crews;S.crewId=r.id;ls.set('onyx:crew',r.id);closeSheet();toast('You joined the crew');await crewLoad();boardNow();go('crew');render()}
   catch(e){toast(e.message||'Could not join')}
  },
  selectCrew(el){S.ui.shared=null;S.crewId=el.dataset.id;ls.set('onyx:crew',S.crewId);S.board={};S.boardState='loading';render();crewLoad()},

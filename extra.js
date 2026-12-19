@@ -140,6 +140,7 @@ function sharePayload(w){
     pbs:cardio?[]:pbsForWorkout(w.id).slice(0,8).map(e=>({n:exInfo(e.exId).name,t:pbText(e)})),
     exercises:(w.exercises||[]).slice(0,40).map(ex=>({name:ex.name,muscle:ex.muscle,sets:cleanSets(ex.sets).slice(0,30).map(s=>({w:s.w,r:s.r,pb:s.pb&&s.pb.length?1:0}))})).filter(e=>e.sets.length)};
   if(cardio)b.cardio=w.cardio||{};
+  if(typeof newMilestones==='function'){const ms=newMilestones(w.id).map(a=>a.label);if(ms.length)b.ms=ms}
   return b;
 }
 function shareDirty(){
@@ -199,25 +200,34 @@ async function activityLoad(){
   try{
     const seen=ls.get('onyx:seenAct:'+S.uid)||null;
     const r=await api('GET','/api/activity'+(seen?'?since='+encodeURIComponent(seen):''));
-    const was=S.act.count;
-    S.act={count:r.count||0,items:r.items||[],seen};
+    const was=S.act.count,pc=typeof wants==='function'?wants('nComments'):true,pr=typeof wants==='function'?wants('nReactions'):true;
+    S.act={count:(pc?(r.count||0):0)+(pr?(r.rcount||0):0),items:pc?(r.items||[]):[],rx:pr?(r.reactions||[]):[],seen};
     if(was!==S.act.count)updateBadge();
     announce();
   }catch(e){}
 }
-let annId=0;
+let annId=0,rxMark='';
 function announce(){
   const fresh=S.act.items.filter(x=>x.id>annId&&(!S.act.seen||x.at>S.act.seen));
   const top=S.act.items.reduce((m,x)=>Math.max(m,x.id),annId);
   const viewing=S.route==='home'&&!S.ui.shared;
   annId=top;
-  if(!fresh.length||viewing)return;
+  const rxFresh=(S.act.rx||[]).filter(x=>x.at>rxMark&&(!S.act.seen||x.at>S.act.seen));
+  rxMark=(S.act.rx||[]).reduce((m,x)=>x.at>m?x.at:m,rxMark);
+  if(viewing)return;
+  if(!fresh.length&&rxFresh.length){
+    const x=rxFresh[0],e=(REACT.find(r=>r[0]===x.kind)||[0,'👍'])[1];
+    toast(null,{ms:7000,html:`<button class="link" style="text-align:left;display:block;width:100%" data-a="openOwn" data-w="${esc(x.wid)}"><div style="font-weight:700">${rxFresh.length>1?rxFresh.length+' new reactions on your sessions':esc(x.name)+' reacted '+e+' to your '+esc(x.title||'session')}</div><div style="font-size:12px;margin-top:4px;color:var(--champ)">Tap to open</div></button>`});
+    return;
+  }
+  if(!fresh.length)return;
   const one=fresh[0],many=fresh.length>1;
   toast(null,{ms:8000,html:`<button class="link" style="text-align:left;display:block;width:100%" data-a="openOwn" data-w="${esc(one.wid)}"><div style="font-weight:700">${many?fresh.length+' new comments on your sessions':esc(one.name)+' commented on your '+esc(one.title||'session')}</div><div class="muted" style="font-weight:500;font-size:13px;margin-top:2px;overflow-wrap:anywhere">${many?esc(one.name)+': '+esc(one.text.slice(0,80)):esc(one.text.slice(0,120))}</div><div style="font-size:12px;margin-top:4px;color:var(--champ)">Tap to open</div></button>`});
 }
 function markSeen(){
-  if(!S.act.items.length||!S.uid)return;
-  const t=new Date(Date.parse(S.act.items[0].at)+1000).toISOString();
+  const all=[...S.act.items,...(S.act.rx||[])];
+  if(!all.length||!S.uid)return;
+  const t=new Date(Date.parse(all.reduce((m,x)=>x.at>m?x.at:m,all[0].at))+1000).toISOString();
   ls.set('onyx:seenAct:'+S.uid,t);S.act.seen=t;S.act.count=0;updateBadge();
 }
 function updateBadge(){
@@ -306,6 +316,7 @@ function vShared(){
 function afterRender(){
   updateBadge();
   if(typeof lbAfter==='function')lbAfter();
+  if(typeof p3After==='function')p3After();
   if(S.route==='home'&&!S.ui.shared){
     if(S.feed.id!==S.crewId||S.feed.state==='idle')feedLoad();
     activityLoad();

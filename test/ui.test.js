@@ -275,6 +275,64 @@ const SHOTS = process.env.SHOTS || '';
     await shot(A, '13-leaderboard');
     await A.click('[data-a=lbp][data-k=week]'); await A.click('[data-a=lbc][data-k=train]');
 
+    // phase 3: challenges, hall of fame, admin tools, milestones, recap, notifications
+    await A.evaluate(() => { location.hash = '#crew'; render(); });
+    await A.waitForSelector('[data-a=lbv]');
+    ok(await A.locator('[data-a=lbv]').count() === 3, 'leaderboard has Board, Challenges and Hall of Fame');
+    await A.click('[data-a=lbv][data-k=chal]');
+    await A.waitForFunction(() => S.chal.crew === S.crewId, null, { timeout: 15000 });
+    ok(/No challenges yet/.test(await A.textContent('#view')), 'no challenges to begin with');
+    await A.click('[data-a=chalNew]'); await A.fill('#chName', 'Most sessions'); await A.fill('#chTarget', '5');
+    await A.click('[data-a=chalMake]');
+    await A.waitForFunction(() => S.chal.list.some((c) => c.name === 'Most sessions'), null, { timeout: 15000 });
+    await A.waitForFunction(() => /days? left|Last day/.test(document.querySelector('#view').textContent), null, { timeout: 8000 });
+    ok(/Most sessions/.test(await A.textContent('#view')), 'a challenge is created and shows its time left');
+    ok(/Your progress/.test(await A.textContent('#view')), 'a target shows my progress');
+    await B.evaluate(() => { location.hash = '#crew'; render(); });
+    await B.waitForSelector('[data-a=lbv]'); await B.click('[data-a=lbv][data-k=chal]');
+    await B.waitForFunction(() => S.chal.list.some((c) => c.name === 'Most sessions'), null, { timeout: 15000 });
+    ok(true, 'Bob sees the challenge');
+    await shot(A, '14-challenge');
+    await A.click('[data-a=lbv][data-k=hof]');
+    await A.waitForFunction(() => /Most workouts/.test(document.querySelector('#view').textContent), null, { timeout: 15000 });
+    ok(true, 'hall of fame holds records');
+    await shot(A, '15-hof');
+    // milestones, profile and recap
+    await A.evaluate(() => { location.hash = '#profile'; render(); });
+    ok(/Milestones/.test(await A.textContent('#view')) && await A.locator('.ach').count() === 7, 'profile shows the milestones');
+    await A.evaluate(() => { location.hash = '#crew'; render(); }); await A.click('[data-a=lbv][data-k=board]');
+    await A.click('[data-a=recapOpen][data-o="0"]');
+    ok(/Weekly recap/.test(await A.textContent('.sheet')) && /Your week/.test(await A.textContent('.sheet')), 'the weekly recap opens');
+    await A.click('[data-a=closeSheet]');
+    await A.click('.crew-li:not(.me)'); await A.waitForSelector('.sheet');
+    ok(/This week/.test(await A.textContent('.sheet')) && /All time/.test(await A.textContent('.sheet')), 'a member profile shows their stats');
+    await A.click('[data-a=closeSheet]');
+    // notification choices
+    await A.evaluate(() => { location.hash = '#account'; render(); }); await A.waitForSelector('[data-a=notifySet]');
+    await A.click('[data-a=notifySet][data-k=nRecap][data-v="0"]');
+    ok(await A.evaluate(() => settings().nRecap === false), 'a notification choice is saved');
+    await A.click('[data-a=notifySet][data-k=nRecap][data-v="1"]');
+    // admin tools: pinned announcement, approval and a join request
+    await A.evaluate(() => { location.hash = '#crew'; render(); }); await A.click('[data-a=manageOpen]');
+    await A.fill('#mgAnn', 'Leg day Friday'); await A.click('[data-a=mgAppr][data-v="1"]'); await A.click('[data-a=crewSave]');
+    await B.evaluate(() => { location.hash = '#crew'; render(); }); await B.click('[data-a=lbv][data-k=board]').catch(() => {});
+    await B.waitForFunction(() => /Leg day Friday/.test(document.querySelector('#view').textContent), null, { timeout: 20000 });
+    ok(true, 'the pinned announcement reaches the crew');
+    const C = await mk({ width: 390, height: 800 });
+    await C.goto(inviteUrl); await C.waitForSelector('#authForm');
+    await signup(C, 'Carol', 'carol@example.com', 'carol-password-33');
+    await C.waitForFunction(() => /Waiting for approval/.test(document.querySelector('#view').textContent), null, { timeout: 15000 });
+    ok(true, 'with approval on, Carol waits for the admin');
+    await A.waitForFunction(() => curCrew() && curCrew().pending === 1, null, { timeout: 20000 });
+    await A.waitForFunction(() => /Join requests/.test(document.querySelector('#view').textContent), null, { timeout: 8000 });
+    ok(true, 'the admin sees the request');
+    await A.click('[data-a=manageOpen]'); await A.waitForSelector('[data-a=reqNo]');
+    await A.waitForTimeout(700); await shot(A, '16-manage');
+    await A.click('[data-a=reqNo]'); await A.waitForFunction(() => curCrew().pending === 0, null, { timeout: 15000 });
+    ok(true, 'the admin declines the request');
+    await A.click('[data-a=mgAppr][data-v="0"]'); await A.click('[data-a=crewSave]'); await A.waitForTimeout(800);
+    await C.context().close();
+
     // turning sharing off clears it
     await A.evaluate(() => { location.hash = '#account'; render(); }); await A.waitForSelector('[data-a=shareSet]');
     await A.click('[data-a=shareSet][data-v="0"]'); await A.waitForTimeout(800);
