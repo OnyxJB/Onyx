@@ -195,6 +195,7 @@ async function api(method,url,body){
     if(u==='/api/share'){await sbRpc('share_sessions',{p:(body||{}).items||[]});return {ok:true}}
     if(u==='/api/react'){return await sbRpc('react',{p_owner:(body||{}).owner,p_wid:(body||{}).wid,p_kind:(body||{}).kind})}
     if(u==='/api/avatar'){return await sbRpc('set_avatar',{p_img:(body||{}).img||''})}
+    if((m=u.match(/^\/api\/community\/([^/]+)$/))){const q=new URLSearchParams(url.split('?')[1]||'');return await sbRpc('crew_community',{p_crew:decodeURIComponent(m[1]),p_week:q.get('w'),p_month:q.get('m')})}
     if((m=u.match(/^\/api\/avatars\/([^/]+)$/))){const q=new URLSearchParams(url.split('?')[1]||'');let have={};try{have=JSON.parse(q.get('have')||'{}')}catch(e){}return await sbRpc('crew_avatars',{p_crew:decodeURIComponent(m[1]),p_have:have})}
     if(u==='/api/unshare'){await sbRpc('unshare_all');return {ok:true}}
     if(u==='/api/activity'){const q=new URLSearchParams(url.split('?')[1]||'');return await sbRpc('my_activity',{p_since:q.get('since')||null})}

@@ -96,7 +96,7 @@ const SHOTS = process.env.SHOTS || '';
   const board = await rpc(shim.db, uidB, 'crew_board', { p_id: await A.evaluate(() => S.crewId) });
   ok(JSON.stringify(board.body).indexOf('alice@example.com') < 0, 'the crew board has no email addresses');
   const bobView = await B.evaluate(() => JSON.stringify(S.board));
-  ok(!/"exercises"|"sets"|"notes"/.test(bobView), 'Bob\'s board data holds totals only', bobView.slice(0, 200));
+  ok(!/"exercises"|"notes"|"sets":\[/.test(bobView), 'Bob\'s board data holds totals only', bobView.slice(0, 200));
 
   section('past workout, cardio, sharing and comments');
   {
@@ -250,6 +250,30 @@ const SHOTS = process.env.SHOTS || '';
     f = await rpc(shim.db, uidB, 'crew_feed', { p_crew: crewId });
     ok(!f.body.items.some((i) => i.body.name === 'Bike ride'), 'making it private again removes it from the feed');
     await B.evaluate(() => { location.hash = '#home'; });
+
+    // leaderboards
+    await A.evaluate(() => { location.hash = '#crew'; render(); });
+    await A.waitForSelector('[data-a=lbp]');
+    ok(await A.locator('[data-a=lbp]').count() === 3 && await A.locator('[data-a=lbc]').count() === 4, 'leaderboard has Week, Month, All time and four categories');
+    ok(await A.locator('.crew-li').count() >= 2, 'leaderboard lists the crew');
+    await A.click('[data-a=lbp][data-k=all]'); await A.click('[data-a=lbm][data-k=vol]');
+    const allVol = await A.textContent('#view');
+    ok(/kg lifted/.test(allVol), 'all-time volume board shows kg');
+    await A.click('[data-a=lbc][data-k=str]');
+    ok(await A.locator('[data-a=lbm][data-k=squat]').count() === 1 && await A.locator('[data-a=lbbw]').count() === 1, 'strength board has lifts and a bodyweight option');
+    await A.click('[data-a=lbbw]'); await A.fill('#lbbw', '80'); await A.click('[data-a=lbBwSave]'); await A.waitForTimeout(4500);
+    f = await rpc(shim.db, uidB, 'crew_board', { p_id: crewId });
+    ok(f.body.members.some((m) => m.summary && m.summary.bw === 80), 'bodyweight reaches the crew summary');
+    await A.click('[data-a=lbc][data-k=prog]');
+    ok(await A.locator('[data-a=lbm][data-k=growth]').count() === 0, 'volume growth is hidden on the all-time board');
+    await A.click('[data-a=lbp][data-k=week]');
+    ok(await A.locator('[data-a=lbm][data-k=growth]').count() === 1, 'volume growth shows on the weekly board');
+    await A.click('[data-a=lbc][data-k=comm]');
+    await A.waitForFunction(() => S.comm.ts > 0 && Object.keys(S.comm.data).length > 0, null, { timeout: 15000 });
+    await A.click('[data-a=lbp][data-k=all]');
+    ok(/received/.test(await A.textContent('#view')), 'community board shows support given and received');
+    await shot(A, '13-leaderboard');
+    await A.click('[data-a=lbp][data-k=week]'); await A.click('[data-a=lbc][data-k=train]');
 
     // turning sharing off clears it
     await A.evaluate(() => { location.hash = '#account'; render(); }); await A.waitForSelector('[data-a=shareSet]');

@@ -335,6 +335,33 @@ module.exports = async function run() {
   r = await rpc(db, alice, 'set_avatar', { p_img: '' });
   ok(r.body.av === 0, 'a picture can be removed');
 
+  section('leaderboards');
+  r = await rpc(db, alice, 'post_summary', { p: { wk: '2026-12-14', workouts: 5, total: 20000, sets: 60, mins: 300, pbn: 3, bw: 82.46,
+    days: [[20440, 1, 4000, 12, 60, 140, 100, 180, 60], [20441, 1, 3000, 10, 50, 0, 0, 0, 0], 'junk', [1, 2]], pbd: [20440, 'x', 20441], lifts: { squat: 140 } } });
+  ok(r.status === 200, 'a summary with per-day rows is accepted', r);
+  r = await rpc(db, bob, 'crew_board', { p_id: crew2.id });
+  const am = r.body.members.find((m) => m.id === alice).summary;
+  ok(am.days.length === 3 && am.days[0][2] === 4000 && am.days[0][5] === 140, 'per-day rows are stored', am.days);
+  ok(am.pbd.length === 2 && am.pbn === 3 && am.sets === 60 && am.mins === 300 && am.bw === 82.5, 'totals and bodyweight are stored and rounded', am);
+  const big = Array.from({ length: 200 }, (_, i) => [i, 1, 1, 1, 1, 1, 1, 1, 1]);
+  await rpc(db, alice, 'post_summary', { p: { days: big, pbd: Array.from({ length: 300 }, (_, i) => i), bw: 99999 } });
+  r = await rpc(db, bob, 'crew_board', { p_id: crew2.id });
+  const bm = r.body.members.find((m) => m.id === alice).summary;
+  ok(bm.days.length === 80 && bm.pbd.length === 80 && bm.bw === 500, 'oversized lists and numbers are capped', [bm.days.length, bm.pbd.length, bm.bw]);
+  await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_r2', day: '2026-12-06', body: { name: 'Push day', type: 'strength', exercises: [] } }] });
+  await rpc(db, bob, 'react', { p_owner: alice, p_wid: 'w_r2', p_kind: 'fire' });
+  await rpc(db, bob, 'add_comment', { p_owner: alice, p_wid: 'w_r2', p_text: 'Strong work' });
+  await rpc(db, alice, 'react', { p_owner: alice, p_wid: 'w_r2', p_kind: 'fire' });
+  r = await rpc(db, alice, 'crew_community', { p_crew: crew2.id, p_week: '2020-01-01T00:00:00Z', p_month: '2020-01-01T00:00:00Z' });
+  const cb = r.body.community[bob], ca = r.body.community[alice];
+  ok(r.status === 200 && cb.ga === 2 && ca.ra === 2, 'support given and received are counted', r.body);
+  ok(ca.ga === 0, 'reacting to your own session does not count');
+  r = await rpc(db, alice, 'crew_community', { p_crew: crew2.id, p_week: '2999-01-01T00:00:00Z', p_month: '2999-01-01T00:00:00Z' });
+  ok(r.body.community[bob].gw === 0 && r.body.community[bob].ga === 2, 'the period windows are respected', r.body);
+  r = await rpc(db, erin, 'crew_community', { p_crew: crew2.id, p_week: '2020-01-01T00:00:00Z', p_month: '2020-01-01T00:00:00Z' });
+  ok(r.status === 404, 'a stranger cannot read crew community counts', r);
+  await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_r2', remove: true }] });
+
   section('the API cannot reach private things');
   const attempts = [
     ['direct table read', `select * from onyx.docs`],

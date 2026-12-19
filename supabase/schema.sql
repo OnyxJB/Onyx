@@ -181,6 +181,8 @@ declare
   k text;
   pbs jsonb;
   live jsonb := null;
+  days jsonb;
+  pbd jsonb;
 begin
   foreach k in array array['squat', 'bench', 'deadlift', 'ohp'] loop
     if onyx._jnum(b -> 'lifts' -> k, 1500) > 0 then
@@ -199,7 +201,27 @@ begin
     from (select e, i from jsonb_array_elements(
             case when jsonb_typeof(b -> 'pbs') = 'array' then b -> 'pbs' else '[]'::jsonb end
           ) with ordinality as x(e, i) order by i limit 4) t;
+  -- one small row per training day: [day number, sessions, kg, sets, minutes, best squat, bench, deadlift, press (estimated 1RM)]
+  select coalesce(jsonb_agg(jsonb_build_array(
+           onyx._jnum(t.e -> 0, 100000), onyx._jnum(t.e -> 1, 100), onyx._jnum(t.e -> 2, 10000000),
+           onyx._jnum(t.e -> 3, 5000), onyx._jnum(t.e -> 4, 2000), onyx._jnum(t.e -> 5, 1500),
+           onyx._jnum(t.e -> 6, 1500), onyx._jnum(t.e -> 7, 1500), onyx._jnum(t.e -> 8, 1500))
+         order by t.i), '[]'::jsonb)
+    into days
+    from (select e, i from jsonb_array_elements(
+            case when jsonb_typeof(b -> 'days') = 'array' then b -> 'days' else '[]'::jsonb end
+          ) with ordinality as x(e, i) order by i limit 80) t
+    where jsonb_typeof(t.e) = 'array';
+  select coalesce(jsonb_agg(onyx._jnum(t.e, 100000) order by t.i), '[]'::jsonb)
+    into pbd
+    from (select e, i from jsonb_array_elements(
+            case when jsonb_typeof(b -> 'pbd') = 'array' then b -> 'pbd' else '[]'::jsonb end
+          ) with ordinality as x(e, i) order by i limit 80) t
+    where jsonb_typeof(t.e) = 'number';
   return jsonb_build_object(
+    'days', days, 'pbd', pbd,
+    'pbn', onyx._jnum(b -> 'pbn', 1000000), 'sets', onyx._jnum(b -> 'sets', 100000000),
+    'mins', onyx._jnum(b -> 'mins', 100000000), 'bw', round(onyx._jnum(b -> 'bw', 500), 1),
     'wk', onyx._jstr(b -> 'wk', 10),
     'target', onyx._jnum(b -> 'target', 14),
     'workouts', onyx._jnum(b -> 'workouts', 1000000),
@@ -611,6 +633,36 @@ begin
 end $$;
 
 -- Profile picture: a small JPEG or WebP (about 128 px) kept as text. Empty text removes it.
+-- Who backs their mates: reactions and comments given and received inside one crew, for this week, this month and all time.
+create or replace function public.crew_community(p_crew uuid, p_week timestamptz, p_month timestamptz) returns jsonb
+language plpgsql stable security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); res jsonb;
+begin
+  if not exists (select 1 from onyx.crew_members where crew_id = p_crew and user_id = u) then
+    raise exception 'not_found' using errcode = 'PT404';
+  end if;
+  with m as (select user_id from onyx.crew_members where crew_id = p_crew),
+  ev as (
+    select r.user_id as who, r.owner_id as owner, r.created_at as at from onyx.reactions r
+      where r.user_id in (select user_id from m) and r.owner_id in (select user_id from m) and r.user_id <> r.owner_id
+    union all
+    select c.author_id, c.owner_id, c.created_at from onyx.comments c
+      where c.author_id in (select user_id from m) and c.owner_id in (select user_id from m) and c.author_id <> c.owner_id
+  ),
+  given as (
+    select who as id, count(*) filter (where at >= p_week) gw, count(*) filter (where at >= p_month) gm, count(*) ga from ev group by who
+  ),
+  got as (
+    select owner as id, count(*) filter (where at >= p_week) rw, count(*) filter (where at >= p_month) rm, count(*) ra from ev group by owner
+  )
+  select coalesce(jsonb_object_agg(m.user_id::text, jsonb_build_object(
+           'gw', coalesce(g.gw, 0), 'gm', coalesce(g.gm, 0), 'ga', coalesce(g.ga, 0),
+           'rw', coalesce(r.rw, 0), 'rm', coalesce(r.rm, 0), 'ra', coalesce(r.ra, 0))), '{}'::jsonb)
+    into res
+    from m left join given g on g.id = m.user_id left join got r on r.id = m.user_id;
+  return jsonb_build_object('community', res);
+end $$;
+
 create or replace function public.set_avatar(p_img text) returns jsonb
 language plpgsql security definer set search_path = onyx, pg_temp as $$
 declare u uuid := onyx._uid();
@@ -653,7 +705,7 @@ begin
               and p.proname in ('me', 'set_profile', 'my_crews', 'create_crew', 'join_crew', 'leave_crew',
                                 'remove_member', 'crew_board', 'post_summary', 'invite_info', 'put_docs', 'get_docs',
                                 'share_sessions', 'unshare_all', 'crew_feed', 'get_shared', 'add_comment',
-                                'delete_comment', 'my_activity', 'react', 'set_avatar', 'crew_avatars')
+                                'delete_comment', 'my_activity', 'react', 'set_avatar', 'crew_avatars', 'crew_community')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname = 'invite_info' then

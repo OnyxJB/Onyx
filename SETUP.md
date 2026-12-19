@@ -58,7 +58,7 @@ Tell me what to change. I make the change and upload it to GitHub, and GitHub Pa
 
 ## What was and was not tested
 
-The database rules were tested on a real Postgres engine: 141 checks covering privacy between people, crew rules, history and what the public key can reach. The app was tested in a real browser against a local stand-in for Supabase built from its documentation: 103 checks covering sign-up, invite links, live updates, past workouts, cardio, session sharing, comments, reactions, profile pictures and the four-tab layout, privacy, a second device, expired sign-ins, saving offline, removals, sign-out and opening with no signal.
+The database rules were tested on a real Postgres engine: 149 checks covering privacy between people, crew rules, history and what the public key can reach. The app was tested in a real browser against a local stand-in for Supabase built from its documentation: 111 checks covering sign-up, invite links, live updates, past workouts, cardio, session sharing, comments, reactions, profile pictures, the four-tab layout and the leaderboards, privacy, a second device, expired sign-ins, saving offline, removals, sign-out and opening with no signal.
 
 It has **not** been tested against a real Supabase project, because this workspace cannot reach one. The first run on the real thing may need a small fix. If anything looks wrong, tell me exactly what you see (a screenshot helps) and I will fix it.
 
@@ -66,6 +66,7 @@ It has **not** been tested against a real Supabase project, because this workspa
 
 - No build step. The site is the files in this folder; open `index.html` through any static server.
 - `config.js` holds the Supabase URL and public key.
+- `leaderboard.js` holds the weekly, monthly and all-time boards.
 - `extra.js` holds past-workout logging, cardio sessions, session sharing, the crew Sessions feed and comments.
 - `supabase/schema.sql` is the whole database (safe to paste and run again whenever it changes): private tables in a schema called `onyx`, and public functions that check who is calling.
 - `backend.js` turns the app's requests into Supabase calls. `core.js` handles saving and syncing.

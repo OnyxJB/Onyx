@@ -305,6 +305,7 @@ function vShared(){
 }
 function afterRender(){
   updateBadge();
+  if(typeof lbAfter==='function')lbAfter();
   if(S.route==='home'&&!S.ui.shared){
     if(S.feed.id!==S.crewId||S.feed.state==='idle')feedLoad();
     activityLoad();

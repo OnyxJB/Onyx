@@ -37,7 +37,26 @@ function boardSummary(){
     if(!cur&&a.exercises&&a.exercises[0])cur=a.exercises[0].name;
     live={name:a.name,ex:cur||'',sets,ts:Date.now()};
   }
-  return {v:1,wk,target,workouts:sessions.length,weekN,weekVol:Math.round(weekVol),total:Math.round(total),streak,lastDay,lifts,pbs,live};
+  /* per-day rows let every crew member work out weekly, monthly and all-time boards on their own screen */
+  const dn=k=>{const q=k.split('-').map(Number);return Math.round(Date.UTC(q[0],q[1]-1,q[2])/864e5)};
+  const t0=dn(dayKey(new Date()))-69,byDay={};let sets=0,secs=0;
+  const bigIds=Object.values(BIG);
+  sessions.forEach(w=>{
+    const st=sessionStats(w);sets+=st.sets;secs+=w.durationSec||0;
+    const n=dn(w.day);if(n<t0)return;
+    const r=byDay[n]||(byDay[n]=[n,0,0,0,0,0,0,0,0]);
+    r[1]++;r[2]+=st.vol;r[3]+=st.sets;r[4]+=Math.round((w.durationSec||0)/60);
+    (w.exercises||[]).forEach(ex=>{
+      const i=bigIds.indexOf(ex.exId);if(i<0)return;
+      const e1=Math.round(entryStats(cleanSets(ex.sets)).e1);if(e1>r[5+i])r[5+i]=e1;
+    });
+  });
+  const days=Object.values(byDay).sort((a,b)=>a[0]-b[0]).map(r=>{r[2]=Math.round(r[2]);return r});
+  const pbAll=D().events.filter(e=>{if(e.baseline)return false;const w=S.workouts[e.wid];return w&&!w.sample&&!w.deleted});
+  const pbd=pbAll.map(e=>dn(e.date)).filter(n=>n>=t0).slice(0,80);
+  const bw=Number(settings().bodyweight)||0;
+  return {v:2,wk,target,workouts:sessions.length,weekN,weekVol:Math.round(weekVol),total:Math.round(total),streak,lastDay,lifts,pbs,live,
+    days,pbd,pbn:pbAll.length,sets,mins:Math.round(secs/60),bw};
 }
 function boardDirty(){
   if(typeof shareDirty==='function')shareDirty();
@@ -117,7 +136,7 @@ const inviteURL=c=>location.origin+location.pathname.replace(/index\.html$/,'')+
 function curCrew(){return S.crews.find(c=>c.id===S.crewId)||null}
 function vCrew(){
   if(S.ui.shared)return vShared();
-  const tab=S.ui.ctab||'vol',crew=curCrew();
+  const crew=curCrew();
   if(!S.crews.length){
     return `<div class="wrap"><div class="sec-h"><h2>Crew</h2></div><div class="stack">
      <div class="card gold"><h3 style="margin-bottom:6px">Start a crew</h3><div class="muted" style="font-size:13px;margin-bottom:12px">Make a crew, send the invite link to your friends and see each other's weekly volume, streaks and lifts live.</div>
@@ -125,18 +144,12 @@ function vCrew(){
      <div class="card"><h3 style="margin-bottom:6px">Join a crew</h3><div class="muted" style="font-size:13px;margin-bottom:12px">Open the invite link a friend sent you, or enter their code.</div>
       <div class="row" style="gap:8px"><input class="field" id="crewJoinCode" maxlength="12" placeholder="Invite code" autocapitalize="characters" autocomplete="off" aria-label="Invite code"><button class="btn sm" data-a="joinCrew">Join</button></div></div></div></div>`;
   }
-  const rows=crewRows(),ranked=rankRows(rows,tab);
+  const rows=crewRows();
   const pills=S.crews.length>1?`<div class="chips">${S.crews.map(c=>`<button class="pill" data-a="selectCrew" data-id="${esc(c.id)}" aria-pressed="${c.id===S.crewId}">${esc(c.name)}</button>`).join('')}</div>`:'';
   const canShare=!!navigator.share;
   const invite=`<div class="card gold"><div class="row sb" style="align-items:flex-start"><div><div class="label">Invite friends to</div><h3 style="margin-top:4px">${esc(crew.name)}</h3></div><span class="chip">${crew.members} member${crew.members===1?'':'s'}</span></div>
    <div class="row" style="gap:8px;margin-top:12px"><div class="field invite-url"><span class="ell">${esc(inviteURL(crew).replace(/^https?:\/\//,''))}</span></div><button class="btn sm" data-a="copyInvite">Copy</button>${canShare?`<button class="btn ghost sm" data-a="shareInvite">Share</button>`:''}</div>
    <div class="muted" style="font-size:12px;margin-top:8px">Anyone with this link can sign up or sign in and join. Code ${esc(crew.code)}</div></div>`;
-  const seg=`<div class="seg" role="tablist">${Object.entries(CMET).map(([k,m])=>`<button role="tab" data-a="ctab" data-t="${k}" aria-pressed="${tab===k}">${m.l}</button>`).join('')}</div>`;
-  let list='';
-  if(S.boardState==='loading'&&!rows.length)list=`<div class="card empty"><div>Connecting to the crew…</div></div>`;
-  else if(S.boardState==='error'||S.boardState==='offline')list=`<div class="card empty"><div>${S.boardState==='offline'?'You are offline. The crew updates when you are back online.':'The leaderboard could not be reached. Your own data is safe. Try again in a moment.'}</div></div>`;
-  else if(!ranked.length)list=`<div class="card empty"><h3>${rows.length>1?'No one has posted a lift yet':'Be the first on the board'}</h3><div>${tab==='pwr'?'Log squat, bench press or deadlift and your estimated 1RMs are added up here.':'Finish a workout and your numbers appear here for the crew to see, live.'}</div></div>`;
-  else list=`<div class="card"><div class="list">${ranked.map((r,i)=>crewRowHTML(r,i,tab)).join('')}</div></div>`;
   const feed=[];
   rows.forEach(r=>r.pbs.forEach(b=>feed.push({name:r.name,me:r.me,...b})));
   feed.sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:0);
@@ -146,8 +159,8 @@ function vCrew(){
     :`<div class="row" style="justify-content:center;gap:18px"><button class="link" data-a="crewMore">Create or join another crew</button><button class="link" data-a="leaveAsk">Leave this crew</button></div>`;
   const note=shareOn()?'Your name and training totals are shared with this crew, plus the workouts you have not marked private (exercises, sets and weights, never your notes). Crew members can react and comment. Change this in Profile, Settings.'
     :'Only your name and training totals are shared with this crew. Your workouts are not shared. You can turn sharing on in Profile, Settings.';
-  return `<div class="wrap"><div class="sec-h"><h2>Crew</h2>${nowN?`<span class="live"><i></i>${nowN} training now</span>`:`<span class="muted" style="font-size:12px">${rows.length} on the board</span>`}</div>
-   <div class="stack">${pills}${invite}${seg}${list}${feedCard}
+  return `<div class="wrap"><div class="sec-h"><h2>Leaderboard</h2>${nowN?`<span class="live"><i></i>${nowN} training now</span>`:`<span class="muted" style="font-size:12px">${rows.length} on the board</span>`}</div>
+   <div class="stack">${pills}${lbView()}${feedCard}${invite}
    <div class="muted" style="font-size:12px;text-align:center;padding:4px 8px">${note}</div>${leave}</div></div>`;
 }
 function crewCard(){
