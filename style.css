@@ -67,8 +67,8 @@ body[data-view="workout"] .panther img{opacity:.1}
 .iconbtn svg{width:22px;height:22px}
 
 .nav{position:fixed;left:0;right:0;bottom:0;z-index:40;height:calc(var(--nav-h) + env(safe-area-inset-bottom,0px));padding:0 max(8px,env(safe-area-inset-left,0px)) env(safe-area-inset-bottom,0px) max(8px,env(safe-area-inset-right,0px));
-  background:rgba(8,8,8,.92);backdrop-filter:blur(14px);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(6,1fr)}
-.nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--faint);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;position:relative}
+  background:rgba(8,8,8,.92);backdrop-filter:blur(14px);border-top:1px solid var(--line);display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
+.nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--faint);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;position:relative;min-width:0;width:100%}
 .nav button svg{width:22px;height:22px}
 .nav button[aria-current="page"]{color:var(--gold)}
 .nav button[aria-current="page"]::before{content:"";position:absolute;top:0;width:28px;height:2px;background:var(--gold-grad);box-shadow:0 0 10px var(--gold)}
@@ -334,7 +334,7 @@ body.resting .main{padding-bottom:calc(var(--nav-h) + 110px + env(safe-area-inse
 .gate .namefield:focus{box-shadow:0 0 0 3px rgba(212,175,55,.18)}
 .chk{display:flex;gap:10px;align-items:flex-start;color:var(--muted);font-size:13.5px;text-align:left;max-width:340px;cursor:pointer}
 .chk input{accent-color:#D4AF37;width:20px;height:20px;margin-top:1px;flex:none}
-@media(max-width:430px){.nav button{font-size:9.5px;letter-spacing:.03em}.nav button svg{width:21px;height:21px}}
+@media(max-width:430px){.nav button{font-size:10px;letter-spacing:.06em}.nav button svg{width:21px;height:21px}}
 
 /* ---- standalone app: auth and invites ---- */
 .authseg{width:100%;max-width:340px}
