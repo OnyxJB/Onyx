@@ -21,6 +21,7 @@ const SHOTS = process.env.SHOTS || '';
   const mk = async (vp, sw) => {
     const c = await browser.newContext({ viewport: vp, serviceWorkers: sw ? 'allow' : 'block' });
     const p = await c.newPage();
+    await p.addInitScript(() => { window.__notices = 0; setInterval(() => { const b = document.querySelector('#shok'); if (b) { window.__notices++; b.click(); } }, 250); });
     p.on('console', (m) => { if (m.type() === 'error' && !/ERR_TUNNEL|ERR_NAME|ERR_CONNECTION|Failed to load resource|fonts\.g/.test(m.text())) errors.push(m.text()); });
     p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
     return p;
@@ -109,7 +110,9 @@ const SHOTS = process.env.SHOTS || '';
     // nothing is shared until she turns it on
     const crewId = await A.evaluate(() => S.crewId);
     let f = await rpc(shim.db, uidB, 'crew_feed', { p_crew: crewId });
-    ok(f.body.items.length === 0, 'sessions are private by default');
+    for (let i = 0; i < 20 && !f.body.items.length; i++) { await A.waitForTimeout(500); f = await rpc(shim.db, uidB, 'crew_feed', { p_crew: crewId }); }
+    ok(f.body.items.length >= 1, 'finished workouts are shared with the crew by default', f.body.items.length);
+    ok(await A.evaluate(() => window.__notices) >= 1, 'a one-time sharing notice was shown');
 
     // past workout
     await A.evaluate(() => { location.hash = '#home'; });
@@ -156,6 +159,9 @@ const SHOTS = process.env.SHOTS || '';
 
     // sharing
     await A.evaluate(() => { location.hash = '#account'; }); await A.waitForSelector('[data-a=shareSet]');
+    await A.click('[data-a=shareSet][data-v="0"]'); await A.waitForTimeout(900);
+    f = await rpc(shim.db, uidB, 'crew_feed', { p_crew: crewId });
+    ok(f.body.items.length === 0, 'turning sharing off removes everything from the crew');
     await A.click('[data-a=shareSet][data-v="1"]');
     await A.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('onyx:shared:' + S.uid) || '{}')).length >= 3, null, { timeout: 15000 });
     f = await rpc(shim.db, uidB, 'crew_feed', { p_crew: crewId });
@@ -164,13 +170,12 @@ const SHOTS = process.env.SHOTS || '';
     ok(!/felt|notes/.test(raw), 'shared data carries no session notes');
 
     // Bob browses the feed and comments
-    await B.evaluate(() => { location.hash = '#crew'; }); await B.waitForSelector('[data-a=cview]');
-    await B.click('[data-a=cview][data-v=feed]');
+    await B.evaluate(() => { location.hash = '#home'; });
     await B.waitForSelector('[data-a=openShared]', { timeout: 12000 });
     const feedTxt = await B.textContent('#view');
     ok(/Leg day/.test(feedTxt) && /Rowing machine/.test(feedTxt), 'Bob sees Alice\'s sessions in the crew feed', feedTxt.slice(0, 300));
     await shot(B, '08-feed');
-    await B.locator('[data-a=openShared]', { hasText: 'Leg day' }).click();
+    await B.locator('.post', { hasText: 'Leg day' }).locator('[data-a=openShared]').first().click();
     await B.waitForSelector('#cmText', { timeout: 12000 });
     const st = await B.textContent('#view');
     ok(/kg/.test(st) && /Leg day/.test(st) && /Set/.test(st), 'Bob can open the session and see sets and weights', st.slice(0, 200));
@@ -196,13 +201,62 @@ const SHOTS = process.env.SHOTS || '';
     await A.locator('#cmwrap .li', { hasText: 'Strong session!' }).locator('[data-a=cmDel]').click();
     await A.waitForFunction(() => !/Strong session!/.test(document.querySelector('#cmwrap').textContent));
     ok(true, 'the session owner can remove a comment');
+    // ---- phase 1: navigation, feed cards, reactions, pictures, private workouts ----
+    await B.click('[data-a=sharedBack]'); await B.waitForSelector('.post');
+    const uidA = await A.evaluate(() => S.uid);
+    const navs = await B.$$eval('#nav [data-nv]', (els) => els.map((e) => e.textContent.trim()));
+    ok(navs.join(',') === 'Home,Workouts,Leaderboard,Profile', 'navigation has four main tabs', navs);
+    const card = B.locator('.post', { hasText: 'Leg day' }).first();
+    const ct = await card.textContent();
+    ok(/Completed Leg day/.test(ct) && /45m/.test(ct) && /1 exercise/.test(ct) && /1 set/.test(ct), 'feed card shows workout name, time, exercises and sets', ct.slice(0, 200));
+    ok(await card.locator('.hl').count() >= 1, 'feed card shows highlighted lifts');
+    ok(await card.locator('[data-a=openShared]', { hasText: 'View session' }).count() === 1, 'feed card has a View session button');
+    ok(/Logged Rowing machine/.test(await B.locator('.post', { hasText: 'Rowing machine' }).first().textContent()), 'cardio posts read as logged');
+    ok(await B.locator('.strip .who.on').count() >= 1, 'trained today strip marks members who have trained');
+    await card.locator('.rx[data-k=fire]').click();
+    await B.waitForFunction(() => /Leg day/.test(document.body.textContent) && document.querySelector('.rx[data-k=fire].on'));
+    await B.waitForTimeout(400);
+    const rx = await rpc(shim.db, uidB, 'get_shared', { p_owner: uidA, p_wid: await B.evaluate(() => S.feed.items.find((i) => /Leg day/.test(i.body.name)).wid) });
+    ok(rx.body.reactions.fire && rx.body.reactions.fire.n === 1 && rx.body.reactions.fire.mine, 'a reaction is saved for the post', rx.body.reactions);
+    await shot(B, '11-feed-reacted');
+    // profile picture
+    await B.evaluate(() => { location.hash = '#profile'; }); await B.waitForSelector('#avfile', { state: 'attached' });
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
+    await B.setInputFiles('#avfile', { name: 'me.png', mimeType: 'image/png', buffer: png });
+    await B.waitForFunction(() => S.user.av > 0, null, { timeout: 8000 });
+    ok(await B.locator('.prof .av img').count() === 1, 'profile picture shows on the profile');
+    await A.evaluate(() => { location.hash = '#home'; });
+    await A.waitForFunction((id) => Av.cache[id] && Av.cache[id].img, uidB, { timeout: 20000 });
+    ok(true, 'Alice receives Bob\'s picture');
+    await shot(B, '12-profile');
+    const prof = await B.textContent('#view');
+    ok(/This week/.test(prof) && /Personal bests/.test(prof) && /Recent sessions/.test(prof), 'profile shows consistency, records and recent sessions');
+    ok(await B.locator('.seg button', { hasText: 'Settings' }).count() === 1, 'profile has Overview, Progress and Settings');
+    // workouts hub
+    await B.evaluate(() => { location.hash = '#history'; });
+    await B.waitForSelector('.seg');
+    const hub = await B.textContent('#view');
+    ok(/History/.test(hub) && /Routines/.test(hub) && /Exercises/.test(hub) && /Start workout/.test(hub), 'Workouts hub has History, Routines, Exercises and Start workout');
+    // private workouts never reach the feed
+    await A.evaluate(() => { location.hash = '#home'; render(); });
+    await A.locator('[data-a=cardioSheet]:visible').first().click();
+    await A.click('[data-a=cdKind][data-k=bike]'); await A.fill('#cd_mins', '12'); await A.check('#cd_priv'); await A.click('[data-a=cdSave]'); await A.waitForTimeout(4500);
+    f = await rpc(shim.db, uidB, 'crew_feed', { p_crew: crewId });
+    ok(!f.body.items.some((i) => i.body.name === 'Bike ride'), 'a private workout is not shared', f.body.items.map((i) => i.body.name));
+    await A.click('[data-a=togglePrivate]'); await A.waitForTimeout(4500);
+    f = await rpc(shim.db, uidB, 'crew_feed', { p_crew: crewId });
+    ok(f.body.items.some((i) => i.body.name === 'Bike ride'), 'making it shareable publishes it', f.body.items.map((i) => i.body.name));
+    await A.click('[data-a=togglePrivate]'); await A.waitForTimeout(4500);
+    f = await rpc(shim.db, uidB, 'crew_feed', { p_crew: crewId });
+    ok(!f.body.items.some((i) => i.body.name === 'Bike ride'), 'making it private again removes it from the feed');
+    await B.evaluate(() => { location.hash = '#home'; });
+
     // turning sharing off clears it
     await A.evaluate(() => { location.hash = '#account'; render(); }); await A.waitForSelector('[data-a=shareSet]');
     await A.click('[data-a=shareSet][data-v="0"]'); await A.waitForTimeout(800);
     f = await rpc(shim.db, uidB, 'crew_feed', { p_crew: crewId });
     ok(f.body.items.length === 0, 'turning sharing off removes the sessions from the crew');
-    await B.click('[data-a=sharedBack]'); await B.waitForTimeout(500);
-    await B.evaluate(() => { location.hash = '#home'; });
+    await B.evaluate(() => { location.hash = '#home'; render(); });
   }
 
   section('second device and full history');
@@ -214,7 +268,7 @@ const SHOTS = process.env.SHOTS || '';
   ok(/incorrect/i.test(await A2.textContent('#autherr')), 'wrong password gives a clear message', await A2.textContent('#autherr'));
   await A2.fill('#authPw', 'alice-password-1'); await A2.click('#authGo');
   await A2.waitForSelector('.rail', { state: 'visible' }); await A2.waitForTimeout(600);
-  ok(await A2.evaluate(() => Object.keys(S.workouts).length) === 3, 'Alice\'s second device has her workouts (strength, past and cardio)');
+  ok(await A2.evaluate(() => Object.keys(S.workouts).length) === 4, 'Alice\'s second device has her workouts (strength, past and cardio)');
 
   section('duplicate sign-up and short password');
   {
@@ -345,7 +399,7 @@ const SHOTS = process.env.SHOTS || '';
   await A2.click('[data-a=authMode][data-m=login]');
   await A2.fill('#authEmail', 'alice@example.com'); await A2.fill('#authPw', 'alice-new-password'); await A2.click('#authGo');
   await A2.waitForSelector('.rail', { state: 'visible' });
-  ok(await A2.evaluate(() => Object.keys(S.workouts).length) === 3, 'signing back in with the new password restores everything');
+  ok(await A2.evaluate(() => Object.keys(S.workouts).length) === 4, 'signing back in with the new password restores everything');
 
   section('email confirmation switched on by mistake');
   {

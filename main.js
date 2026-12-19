@@ -1,6 +1,6 @@
 /* ===== render and routing ===== */
-const NAV=[['home','Home','home'],['library','Exercises','book'],['progress','Progress','chart'],['history','History','clock'],['programs','Routines','list'],['crew','Crew','crew']];
-const VIEWS={home:vHome,library:vLibrary,progress:vProgress,history:vHistory,programs:vPrograms,workout:vWorkout,account:vAccount,crew:vCrew};
+const NAV=[['home','Home','home'],['history','Workouts','clock'],['crew','Leaderboard','trophy'],['profile','Profile','user']];
+const VIEWS={home:vHome,library:vLibrary,progress:vProgress,history:vHistory,programs:vPrograms,workout:vWorkout,account:vAccount,crew:vCrew,profile:vProfile};
 let lastKey='';
 let lastRoute=null;
 function flareEyes(){
@@ -16,8 +16,8 @@ function render(){
   if(r!==lastRoute){flareEyes();lastRoute=r}
   const key=r+'|'+(S.ui.sid||'')+(S.ui.pid||'')+(S.ui.ptab||'')+(S.ui.edit?'e':'');
   const y=window.scrollY;
-  $('#view').innerHTML=VIEWS[r]();
-  $$('[data-nv]').forEach(b=>b.setAttribute('aria-current',b.dataset.nv===r?'page':'false'));
+  $('#view').innerHTML=hubBar(r)+VIEWS[r]();
+  $$('[data-nv]').forEach(b=>b.setAttribute('aria-current',b.dataset.nv===tabOf(r)?'page':'false'));
   if(key!==lastKey){window.scrollTo(0,0);lastKey=key}else window.scrollTo(0,y);
   drawCharts($('#view'));renderRestBar();renderMini();
   const imp=$('#impfile');if(imp)imp.onchange=onImport;

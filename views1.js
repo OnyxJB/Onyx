@@ -23,6 +23,7 @@ note:'<path d="M5 4h14v16H5zM8 9h8M8 13h8M8 17h5"/>',
 play:'<path d="M7 4l13 8-13 8z"/>',
 star:'<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/>',
 swap:'<path d="M7 7h13l-3-3M17 17H4l3 3"/>',
+user:'<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c0-4 3.4-6.5 7.5-6.5s7.5 2.5 7.5 6.5"/>',
 crew:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.2a3.2 3.2 0 010 5.6M18 14.3c1.8.8 3 2.7 3 5.7"/>'
 };
 const ic=(n,s)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${s?` style="width:${s}px;height:${s}px"`:''}>${IC[n]}</svg>`;
@@ -85,52 +86,6 @@ function sessionRow(w,open=true){
   return `<button class="li" data-a="openSession" data-id="${esc(w.id)}"><div class="grow"><div class="t ell">${esc(w.name)} ${pbs?`<span class="badge-pb" style="margin-left:6px">${ic('trophy')}${pbs} PB</span>`:''}</div>
   <div class="s">${fmtDate(w.day)} · ${fmtDur(w.durationSec)} · ${st.exs} exercises</div></div><div class="r"><div class="num" style="font-size:20px">${fmtVol(st.vol)}</div><div class="s">kg lifted</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button>`;
 }
-function vHome(){
-  const d=D(),plan=todayPlan(),strip=weekStrip(),total=d.sessions.length,streak=streakWeeks(),a=S.meta.active;
-  const evs=d.events.filter(e=>!e.baseline).slice(0,4),recent=[...d.sessions].reverse().slice(0,4),sx=strengthSeries();
-  const dateStr=new Date().toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long'});
-  let todayCard='';
-  if(a){
-    todayCard=`<div class="card gold"><div class="label">In progress</div><h3 style="margin:6px 0 4px">${esc(a.name)}</h3><div class="muted" style="margin-bottom:14px">${a.exercises.length} exercises · ${a.past?'past workout for '+fmtDateShort(a.day):'started '+fmtTime(a.startedAt)}</div><button class="btn big" data-a="resume">${ic('play')}Resume workout</button></div>`;
-  }else if(plan&&plan.day&&!plan.doneToday.length){
-    const exs=plan.day.exercises;
-    todayCard=`<div class="card gold"><div class="row sb"><div class="label">Today's workout</div><span class="chip gold">${esc(plan.program.name)}</span></div>
-    <h3 style="margin:8px 0 10px;font-size:34px">${esc(plan.day.name)}</h3>
-    <div class="list" style="margin-bottom:14px">${exs.slice(0,5).map(e=>{const i=exInfo(e.exId),l=lastEntry(e.exId);return `<div class="li" style="padding:9px 2px"><div class="grow"><div class="t ell">${esc(i.name)}</div>${l?`<div class="s">Last: ${kg(l.st.topW)} kg × ${l.st.topWReps}</div>`:`<div class="s">${esc(MUSCLE_LABEL[i.muscle]||'')}</div>`}</div><div class="r num" style="font-size:19px">${exLine(e)}</div></div>`}).join('')}${exs.length>5?`<div class="s muted" style="padding-top:8px">+ ${exs.length-5} more exercises</div>`:''}</div>
-    <button class="btn big" data-a="startDay" data-p="${esc(plan.program.id)}" data-d="${esc(plan.day.id)}">${ic('play')}Start ${esc(plan.day.name)}</button>
-    <div class="row sb" style="margin-top:12px"><button class="link" data-a="startSheet">Choose a different workout</button></div></div>`;
-  }else if(plan&&plan.doneToday.length){
-    const w=plan.doneToday[plan.doneToday.length-1],st=sessionStats(w);
-    todayCard=`<div class="card gold"><div class="row"><div class="pbmark">${ic('check')}</div><div class="grow"><div class="label">Today's workout</div><h3 style="margin-top:4px">${esc(w.name)} complete</h3></div></div>
-    <div class="muted" style="margin:10px 0 14px">${st.sets} sets · <span class="gold">${fmtVol(st.vol)} kg</span> lifted in ${fmtDur(w.durationSec)}.${plan.next?` Next up: ${esc(plan.next.day.name)} on ${DOW[plan.next.day.dow]}.`:''}</div>
-    <div class="row"><button class="btn ghost grow" data-a="openSession" data-id="${esc(w.id)}">View session</button><button class="btn dark grow" data-a="startSheet">Train again</button></div></div>`;
-  }else if(plan){
-    todayCard=`<div class="card gold"><div class="label">Today</div><h3 style="margin:6px 0 6px;font-size:34px">Rest day</h3><div class="muted" style="margin-bottom:14px">${plan.next?`Next: ${esc(plan.next.day.name)} on ${DOW[plan.next.day.dow]}.`:'No sessions scheduled.'} Recovery is when the strength is built.</div><button class="btn big" data-a="startSheet">${ic('play')}Start a workout anyway</button></div>`;
-  }else{
-    todayCard=`<div class="card gold"><h3 style="margin-bottom:6px">Build your training week</h3><div class="muted" style="margin-bottom:14px">Create a split, assign days and exercises, and ONYX will queue up the right session each day. Or just start logging.</div><div class="row"><button class="btn grow" data-a="nav" data-r="programs">Create program</button><button class="btn ghost grow" data-a="startSheet">Quick workout</button></div></div>`;
-  }
-  const stats=`<div class="stats">
-   <div class="card stat"><div class="num">${strip.count}<span style="font-size:22px;color:var(--muted)">/${strip.target}</span></div><div class="label">This week</div><div class="bar" style="margin-top:10px"><i style="width:${Math.min(100,strip.count/strip.target*100)}%"></i></div></div>
-   <div class="card stat"><div class="num">${total}</div><div class="label">Workouts</div></div>
-   <div class="card stat"><div class="num">${streak}</div><div class="label">Week streak</div></div></div>`;
-  const weekCard=`<div class="card"><div class="row sb"><div class="label">This week</div><span class="muted" style="font-size:12px">${strip.count} of ${strip.target} sessions</span></div>
-   <div class="weekdots">${strip.days.map(x=>`<div class="wd ${x.st}${x.isToday?' today':''}"><b>${x.st==='done'?ic('check'):x.st==='missed'?ic('x'):''}</b>${DOW[x.i][0]}</div>`).join('')}</div>
-   ${strip.days.some(x=>x.planned)?`<div class="muted" style="font-size:12px;margin-top:10px">${strip.days.filter(x=>x.planned).map(x=>`${DOW[x.i]} ${esc(x.planned.name)}`).join(' · ')}</div>`:''}</div>`;
-  const pbCard=`<div class="card"><div class="sec-h" style="margin:0 0 4px"><h2 style="font-size:22px">Recent personal bests</h2><button data-a="nav" data-r="progress" data-t="pbs">All</button></div>
-   ${evs.length?`<div class="list">${evs.map(e=>`<button class="li" data-a="openEx" data-id="${esc(e.exId)}"><div class="pbmark">${ic('trophy')}</div><div class="grow"><div class="t ell">${esc(exInfo(e.exId).name)}</div><div class="s">${pbText(e)} · ${fmtDateShort(e.date)}</div></div><div class="r num" style="font-size:19px">${pbDelta(e)}</div></button>`).join('')}</div>`
-   :`<div class="empty" style="padding:16px 8px"><div>Beat a previous session and your personal bests will appear here in gold.</div></div>`}</div>`;
-  const last=sx[sx.length-1],delta=last?last.y-100:0;
-  const strCard=`<div class="card"><div class="row sb" style="align-items:flex-start"><div><div class="label">Strength progression</div><div class="row" style="gap:8px;margin-top:6px;align-items:baseline"><span class="num" style="font-size:40px;line-height:1">${last?fmtNum(last.y,1):'-'}</span>${last?`<span class="delta ${delta>=0?'up':'down'}" style="font-size:14px">${delta>=0?'+':''}${fmtNum(delta,1)}%</span>`:''}</div></div><button class="link" data-a="nav" data-r="progress">Details</button></div>
-   <div class="muted" style="font-size:12px;margin:4px 0 6px">Index of your best estimated 1RM across your main lifts. 100 is where you started.</div>
-   ${chartBox('home-str',lineSpec(sx,v=>fmtNum(v,1),'Strength index',null,{empty:'Train the same lifts twice or more and your strength index appears here.'}),170)}</div>`;
-  const histCard=`<div class="card"><div class="sec-h" style="margin:0 0 4px"><h2 style="font-size:22px">Recent workouts</h2><button data-a="nav" data-r="history">History</button></div>
-   ${recent.length?`<div class="list">${recent.map(w=>sessionRow(w)).join('')}</div>`:`<div class="empty" style="padding:16px 8px">Your finished sessions will be listed here.</div>`}</div>`;
-  const quick=a?'':`<button class="btn big" data-a="startSheet" style="margin-top:2px">${ic('play')}Start workout</button>`;
-  return `<div class="wrap"><div class="hero tall"><div class="date">${esc(dateStr)}${profile().name?' · '+esc(profile().name):''}</div><h1>${plan&&plan.day&&!a&&!plan.doneToday.length?esc(plan.day.name):a?'Workout in progress':plan&&plan.doneToday.length?'Well trained':'Ready to train'}</h1></div>
-  <div class="grid2"><div>${todayCard}${a?'':`<div class="row" style="gap:10px"><button class="btn dark grow" style="padding:0 8px;gap:6px;white-space:nowrap" data-a="pastSheet">${ic('plus')}Past workout</button><button class="btn dark grow" style="padding:0 8px;gap:6px;white-space:nowrap" data-a="cardioSheet">${ic('plus')}Cardio</button></div>`}${weekCard}${strCard}</div><div>${stats}${crewCard()}${pbCard}${histCard}</div></div></div>`;
-}
-
-/* ===== start sheet ===== */
 function openStartSheet(){
   const p=activeProgram(),plan=todayPlan(),rec=[...D().sessions].reverse().filter(w=>w.type!=='cardio').slice(0,3);
   let h=`<h2>Start a workout</h2><div class="list">`;
@@ -271,6 +226,7 @@ function openFinishSheet(){
    <div class="stats" style="margin-bottom:14px"><div class="card stat"><div class="num">${exN}</div><div class="label">Exercises</div></div><div class="card stat"><div class="num">${sets}</div><div class="label">Sets</div></div><div class="card stat"><div class="num" style="font-size:30px">${fmtVol(vol)}</div><div class="label">Kg lifted</div></div></div>
    ${open?`<div class="banner" style="margin-bottom:12px">${open} set${open>1?'s are':' is'} not ticked off and will be left out of the saved session.</div>`:''}
    <div class="row" style="gap:10px;align-items:flex-end"><label class="grow stack" style="gap:6px"><span class="label">Date</span><input class="field" type="date" id="fdate" value="${esc(a.day)}"></label><label class="grow stack" style="gap:6px"><span class="label">Duration (min)</span><input class="field" inputmode="numeric" id="fdur" value="${Math.max(1,Math.round(dur/60))}"></label></div>
+   <label class="row" style="gap:10px;margin-top:12px;cursor:pointer"><input type="checkbox" id="fpriv" style="width:22px;height:22px;accent-color:#d4af37"><span><b>Keep this workout private</b><br><span class="muted" style="font-size:12px">Otherwise it is shared with your crew.</span></span></label>
    <label class="stack" style="gap:6px;margin-top:12px"><span class="label">Session notes</span><textarea class="field" id="fnote" placeholder="Energy, sleep, anything worth remembering"></textarea></label>
    <div class="stack" style="margin-top:16px"><button class="btn big" id="fsave"${sets?'':' disabled'}>${ic('check')}Save workout</button><button class="btn dark" data-a="closeSheet">Keep training</button>
    <div id="fdisc"><button class="btn danger" style="width:100%" id="fdisc1">Discard workout</button></div></div>`);
@@ -279,7 +235,7 @@ function openFinishSheet(){
   $('#fsave',sh).onclick=()=>{
     const day=$('#fdate',sh).value||a.day,mins=Math.max(1,parseInt($('#fdur',sh).value)||1);
     const startedAt=day===a.day?a.startedAt:new Date(day+'T'+pad(new Date(a.startedAt).getHours())+':'+pad(new Date(a.startedAt).getMinutes())+':00').toISOString();
-    const res=finishWorkout({day,durationSec:mins*60,notes:$('#fnote',sh).value.trim(),startedAt});
+    const res=finishWorkout({day,durationSec:mins*60,notes:$('#fnote',sh).value.trim(),startedAt,private:$('#fpriv',sh).checked});
     if(!res){toast('Tick at least one set before saving');return}
     closeSheet();S.ui.sid=res.w.id;S.ui.edit=false;
     if(res.evs.length)openCelebrate(res);else{toast('Workout saved. Nice work.');go('history')}

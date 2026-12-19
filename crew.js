@@ -67,7 +67,7 @@ async function crewLoad(full){
       const d=await api('GET','/api/crews/'+S.crewId);
       S.crewData=d;const m={};
       d.members.forEach(x=>{m[x.id]={...(x.summary||{}),name:x.name,wk:(x.summary&&x.summary.wk)||''}});
-      S.board=m;S.boardState='ok';
+      S.board=m;S.boardState='ok';avSync(d.members.map(x=>({id:x.id,av:x.av})));
       const i=S.crews.findIndex(c=>c.id===S.crewId);if(i>=0)S.crews[i]=d.crew;
     }catch(e){
       if(e.status===404&&!full){return crewLoad(true)} // removed from the crew, or it was deleted
@@ -107,7 +107,7 @@ function crewSub(r,tab){
 }
 function crewRowHTML(r,i,tab){
   const m=CMET[tab],val=m.v(r);
-  return `<button class="li crew-li${r.me?' me':''}" data-a="crewOpen" data-id="${esc(r.id)}"><div class="rank r${i<3?i+1:'x'}">${i+1}</div>
+  return `<button class="li crew-li${r.me?' me':''}" data-a="crewOpen" data-id="${esc(r.id)}"><div class="rank r${i<3?i+1:'x'}">${i+1}</div>${avHTML(r.id,r.name,38)}
    <div class="grow"><div class="t ell">${esc(r.name)}${r.me?' <span class="chip gold" style="height:20px;font-size:10.5px;margin-left:4px">You</span>':''}</div><div class="s ell">${crewSub(r,tab)}</div></div>
    <div class="r"><div class="num" style="font-size:22px">${m.f(val)}</div><div class="s">${m.u}</div></div></button>`;
 }
@@ -144,12 +144,10 @@ function vCrew(){
   const nowN=rows.filter(r=>r.live).length;
   const leave=S.ui.leaveAsk?`<div class="card inline-confirm"><span class="muted grow">Leave ${esc(crew.name)}? You can rejoin with the invite link.</span><button class="btn danger sm" data-a="leaveCrew">Leave</button><button class="btn dark sm" data-a="leaveNo">Stay</button></div>`
     :`<div class="row" style="justify-content:center;gap:18px"><button class="link" data-a="crewMore">Create or join another crew</button><button class="link" data-a="leaveAsk">Leave this crew</button></div>`;
-  const cv=S.ui.cview==='feed'?'feed':'board';
-  const viewSeg=`<div class="seg" role="tablist"><button role="tab" data-a="cview" data-v="board" aria-pressed="${cv==='board'}">Leaderboard</button><button role="tab" data-a="cview" data-v="feed" aria-pressed="${cv==='feed'}">Sessions${S.act&&S.act.count>0?` <span class="chip gold" style="height:18px;padding:0 6px;font-size:10.5px">${S.act.count>9?'9+':S.act.count}</span>`:''}</button></div>`;
-  const note=shareOn()?'Your name and training totals are shared with this crew, plus the sessions you chose to share (exercises, sets and weights, never your notes). Crew members can comment on them. Turn this off in Account.'
-    :'Only your name and training totals are shared with this crew. Your sessions stay private until you choose to share them. Updates appear live.';
+  const note=shareOn()?'Your name and training totals are shared with this crew, plus the workouts you have not marked private (exercises, sets and weights, never your notes). Crew members can react and comment. Change this in Profile, Settings.'
+    :'Only your name and training totals are shared with this crew. Your workouts are not shared. You can turn sharing on in Profile, Settings.';
   return `<div class="wrap"><div class="sec-h"><h2>Crew</h2>${nowN?`<span class="live"><i></i>${nowN} training now</span>`:`<span class="muted" style="font-size:12px">${rows.length} on the board</span>`}</div>
-   <div class="stack">${pills}${invite}${viewSeg}${cv==='feed'?feedView():seg+list+feedCard}
+   <div class="stack">${pills}${invite}${seg}${list}${feedCard}
    <div class="muted" style="font-size:12px;text-align:center;padding:4px 8px">${note}</div>${leave}</div></div>`;
 }
 function crewCard(){

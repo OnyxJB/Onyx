@@ -214,13 +214,23 @@ end $$;
 -- ---------------------------------------------------------------- public functions (the app's API)
 -- Every function below is callable only by signed-in users, except invite_info.
 
+-- ---------------------------------------------------------------- profile pictures and reactions (phase 1 redesign)
+alter table onyx.profiles add column if not exists avatar    text;
+alter table onyx.profiles add column if not exists avatar_at timestamptz;
+
+create or replace function onyx._av(p uuid) returns bigint
+language sql stable security definer set search_path = onyx, pg_temp as $$
+  select case when avatar is null then 0 else coalesce(extract(epoch from avatar_at)::bigint, 1) end
+    from onyx.profiles where user_id = p
+$$;
+
 create or replace function public.me() returns jsonb
 language plpgsql stable security definer set search_path = onyx, pg_temp as $$
 declare u uuid := onyx._uid(); em text;
 begin
   select email into em from auth.users where id = u;
   return jsonb_build_object(
-    'user', jsonb_build_object('id', u, 'name', onyx._name_of(u), 'email', em),
+    'user', jsonb_build_object('id', u, 'name', onyx._name_of(u), 'email', em, 'av', onyx._av(u)),
     'crews', onyx._crews_json(u));
 end $$;
 
@@ -317,7 +327,7 @@ begin
     where cr.id = p_id;
   if not found then raise exception 'not_found' using errcode = 'PT404'; end if;
   select coalesce(jsonb_agg(jsonb_build_object(
-           'id', m.user_id, 'name', onyx._name_of(m.user_id), 'summary', b.summary)
+           'id', m.user_id, 'name', onyx._name_of(m.user_id), 'av', onyx._av(m.user_id), 'summary', b.summary)
          order by m.joined_at, m.user_id), '[]'::jsonb)
     into mem
     from onyx.crew_members m left join onyx.board b on b.user_id = m.user_id
@@ -494,7 +504,8 @@ begin
   from (
     select s.day, s.updated_at, s.wid,
            jsonb_build_object('owner', s.owner_id, 'name', onyx._name_of(s.owner_id), 'wid', s.wid,
-                              'day', s.day, 'body', s.body - 'exercises', 'mine', s.owner_id = u,
+                              'day', s.day, 'body', s.body - 'exercises', 'mine', s.owner_id = u, 'av', onyx._av(s.owner_id),
+                              'reactions', onyx._reactions_json(s.owner_id, s.wid, u),
                               'exercises', (select count(*) from jsonb_array_elements(coalesce(s.body -> 'exercises', '[]'::jsonb))),
                               'comments', (select count(*) from onyx.comments c where c.owner_id = s.owner_id and c.wid = s.wid)) as j
       from onyx.shared s
@@ -513,7 +524,8 @@ begin
   select * into s from onyx.shared where owner_id = p_owner and wid = p_wid;
   if not found then raise exception 'not_found' using errcode = 'PT404'; end if;
   return jsonb_build_object('owner', s.owner_id, 'name', onyx._name_of(s.owner_id), 'wid', s.wid, 'day', s.day,
-                            'body', s.body, 'mine', s.owner_id = u,
+                            'body', s.body, 'mine', s.owner_id = u, 'av', onyx._av(s.owner_id),
+                            'reactions', onyx._reactions_json(s.owner_id, s.wid, u),
                             'comments', onyx._comments_json(s.owner_id, s.wid, u));
 end $$;
 
@@ -561,6 +573,75 @@ begin
   return jsonb_build_object('count', n, 'items', items);
 end $$;
 
+create table if not exists onyx.reactions (
+  owner_id   uuid not null,
+  wid        text not null,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  kind       text not null check (kind in ('fire', 'beast', 'strong', 'respect', 'pb')),
+  created_at timestamptz not null default now(),
+  primary key (owner_id, wid, user_id, kind),
+  foreign key (owner_id, wid) references onyx.shared (owner_id, wid) on delete cascade
+);
+alter table onyx.reactions enable row level security;
+
+create or replace function onyx._reactions_json(p_owner uuid, p_wid text, p_viewer uuid) returns jsonb
+language sql stable security definer set search_path = onyx, pg_temp as $$
+  select coalesce(jsonb_object_agg(k.kind, jsonb_build_object('n', k.n, 'mine', k.mine)), '{}'::jsonb)
+  from (select r.kind, count(*) as n, bool_or(r.user_id = p_viewer) as mine
+          from onyx.reactions r where r.owner_id = p_owner and r.wid = p_wid group by r.kind) k
+$$;
+
+-- Tap a reaction to add it, tap again to take it back.
+create or replace function public.react(p_owner uuid, p_wid text, p_kind text) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid();
+begin
+  if p_kind is null or p_kind not in ('fire', 'beast', 'strong', 'respect', 'pb') then
+    raise exception 'bad_body' using errcode = 'PT400';
+  end if;
+  if not onyx._shares_crew(u, p_owner) or not exists (select 1 from onyx.shared where owner_id = p_owner and wid = p_wid) then
+    raise exception 'not_found' using errcode = 'PT404';
+  end if;
+  if exists (select 1 from onyx.reactions where owner_id = p_owner and wid = p_wid and user_id = u and kind = p_kind) then
+    delete from onyx.reactions where owner_id = p_owner and wid = p_wid and user_id = u and kind = p_kind;
+  else
+    insert into onyx.reactions (owner_id, wid, user_id, kind) values (p_owner, p_wid, u, p_kind);
+  end if;
+  return jsonb_build_object('reactions', onyx._reactions_json(p_owner, p_wid, u));
+end $$;
+
+-- Profile picture: a small JPEG or WebP (about 128 px) kept as text. Empty text removes it.
+create or replace function public.set_avatar(p_img text) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid();
+begin
+  if p_img is null or p_img = '' then
+    update onyx.profiles set avatar = null, avatar_at = now() where user_id = u;
+    return jsonb_build_object('av', 0);
+  end if;
+  if length(p_img) > 30000 then raise exception 'too_large' using errcode = 'PT413'; end if;
+  if p_img !~ '^data:image/(jpeg|webp);base64,[A-Za-z0-9+/=]+$' then raise exception 'bad_body' using errcode = 'PT400'; end if;
+  insert into onyx.profiles (user_id, avatar, avatar_at) values (u, p_img, now())
+    on conflict (user_id) do update set avatar = excluded.avatar, avatar_at = now();
+  return jsonb_build_object('av', onyx._av(u));
+end $$;
+
+-- Pictures of the people in one crew. p_have is what the app already holds: {"<user id>": version}.
+create or replace function public.crew_avatars(p_crew uuid, p_have jsonb default '{}'::jsonb) returns jsonb
+language plpgsql stable security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); out jsonb;
+begin
+  if not exists (select 1 from onyx.crew_members where crew_id = p_crew and user_id = u) then
+    raise exception 'not_found' using errcode = 'PT404';
+  end if;
+  select coalesce(jsonb_object_agg(x.user_id, jsonb_build_object('v', x.v, 'img', x.img)), '{}'::jsonb) into out
+  from (select m.user_id, onyx._av(m.user_id) as v, p.avatar as img
+          from onyx.crew_members m left join onyx.profiles p on p.user_id = m.user_id
+         where m.crew_id = p_crew) x
+  where (coalesce(p_have, '{}'::jsonb) ->> x.user_id::text) is distinct from x.v::text;
+  return jsonb_build_object('avatars', out);
+end $$;
+
 -- ---------------------------------------------------------------- who may call what
 
 do $$
@@ -572,7 +653,7 @@ begin
               and p.proname in ('me', 'set_profile', 'my_crews', 'create_crew', 'join_crew', 'leave_crew',
                                 'remove_member', 'crew_board', 'post_summary', 'invite_info', 'put_docs', 'get_docs',
                                 'share_sessions', 'unshare_all', 'crew_feed', 'get_shared', 'add_comment',
-                                'delete_comment', 'my_activity')
+                                'delete_comment', 'my_activity', 'react', 'set_avatar', 'crew_avatars')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname = 'invite_info' then

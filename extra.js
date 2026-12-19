@@ -55,11 +55,12 @@ function cardioTiles(w){
   if(c.cal>0)t.push(['Calories',fmtNum(c.cal,0)]);
   return `<div class="stats" style="grid-template-columns:repeat(2,1fr)">${t.map(x=>`<div class="card stat" style="padding:14px 10px"><div class="num" style="font-size:28px">${esc(x[1])}</div><div class="label">${esc(x[0])}</div></div>`).join('')}</div>`;
 }
+const privBtn=w=>S.mode==='cloud'?`<button class="btn ghost grow sm" data-a="togglePrivate" data-id="${esc(w.id)}">${w.private?'Share with crew':'Make private'}</button>`:'';
 function vCardioSession(w){
   return `<div class="wrap"><div class="row" style="margin:6px 0 8px"><button class="iconbtn" data-a="backHist" aria-label="Back to history" style="margin-left:-10px">${ic('back')}</button><span class="label">Cardio</span></div><div class="stack">
   <div><div class="date label" style="color:var(--champ)">${fromDay(w.day).toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div><h1 style="font-size:38px;margin-top:6px">${esc(w.name)}</h1>${w.notes?`<p class="muted" style="margin:8px 0 0">${esc(w.notes)}</p>`:''}</div>
   ${cardioTiles(w)}
-  <div class="row" style="gap:8px"><button class="btn ghost grow sm" data-a="cardioEdit" data-id="${esc(w.id)}">${ic('edit')}Edit</button><button class="btn danger sm" data-a="delAsk" aria-label="Delete session">${ic('trash')}</button></div><div id="delbox"></div>
+  <div class="row" style="gap:8px"><button class="btn ghost grow sm" data-a="cardioEdit" data-id="${esc(w.id)}">${ic('edit')}Edit</button>${privBtn(w)}<button class="btn danger sm" data-a="delAsk" aria-label="Delete session">${ic('trash')}</button></div><div id="delbox"></div>
   ${ownComments(w)}</div></div>`;
 }
 function cdDraft(id){
@@ -67,12 +68,12 @@ function cdDraft(id){
   if(w){
     const c=w.cardio||{},k=CARDIO[c.kind]||CARDIO.other;
     return {id,kind:CARDIO[c.kind]?c.kind:'other',name:w.name,day:w.day,startedAt:w.startedAt,mins:String(Math.round((w.durationSec||0)/60)),dist:c.dist||'',level:c.level||'',incline:c.incline||'',floors:c.floors||'',
-      spm:c.spm||'',pace:paceStr(k.pace,c.pace),hr:c.hr||'',cal:c.cal||'',notes:w.notes||''};
+      spm:c.spm||'',pace:paceStr(k.pace,c.pace),hr:c.hr||'',cal:c.cal||'',notes:w.notes||'',priv:!!w.private};
   }
-  return {id:null,kind:ls.get('onyx:cdkind')&&CARDIO[ls.get('onyx:cdkind')]?ls.get('onyx:cdkind'):'bike',name:'',day:dayKey(new Date()),mins:'',dist:'',level:'',incline:'',floors:'',spm:'',pace:'',hr:'',cal:'',notes:''};
+  return {id:null,kind:ls.get('onyx:cdkind')&&CARDIO[ls.get('onyx:cdkind')]?ls.get('onyx:cdkind'):'bike',name:'',day:dayKey(new Date()),mins:'',dist:'',level:'',incline:'',floors:'',spm:'',pace:'',hr:'',cal:'',notes:'',priv:false};
 }
 const CD_KEYS=['name','day','mins','dist','level','incline','floors','spm','pace','hr','cal','notes'];
-function cdRead(){const d=S.ui.cd;if(!d)return;CD_KEYS.forEach(k=>{const el=$('#cd_'+k);if(el)d[k]=el.value})}
+function cdRead(){const d=S.ui.cd;if(!d)return;CD_KEYS.forEach(k=>{const el=$('#cd_'+k);if(el)d[k]=el.value});const pv=$('#cd_priv');if(pv)d.priv=pv.checked}
 function openCardioSheet(){
   const d=S.ui.cd,k=CARDIO[d.kind],fld=(key)=>{const f=CF[key];return `<label class="stack" style="gap:6px"><span class="label">${f[0]}</span><input class="field" id="cd_${key}" inputmode="${f[1]}" autocomplete="off" placeholder="${f[2]}" value="${esc(d[key])}"></label>`};
   const paceLbl=k.pace==='speed'?['Avg speed (km/h)','24.5']:k.pace==='km'?['Avg pace (min per km)','5:30']:k.pace==='500'?['Avg pace (per 500 m)','2:10']:null;
@@ -87,6 +88,7 @@ function openCardioSheet(){
    ${paceLbl?`<label class="stack" style="gap:6px"><span class="label">${paceLbl[0]}</span><input class="field" id="cd_pace" inputmode="${k.pace==='speed'?'decimal':'text'}" autocomplete="off" placeholder="${paceLbl[1]}" value="${esc(d.pace)}"><span class="muted" style="font-size:12px">Leave blank and it is worked out from your distance and time.</span></label>`:''}
    <div class="row" style="gap:10px"><label class="grow stack" style="gap:6px"><span class="label">Avg heart rate</span><input class="field" id="cd_hr" inputmode="numeric" autocomplete="off" placeholder="bpm" value="${esc(d.hr)}"></label>
     <label class="grow stack" style="gap:6px"><span class="label">Calories</span><input class="field" id="cd_cal" inputmode="numeric" autocomplete="off" placeholder="kcal" value="${esc(d.cal)}"></label></div>
+   <label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" id="cd_priv" ${d.priv?'checked':''} style="width:22px;height:22px;accent-color:#d4af37"><span><b>Keep this private</b><br><span class="muted" style="font-size:12px">Otherwise it is shared with your crew.</span></span></label>
    <label class="stack" style="gap:6px"><span class="label">Notes</span><textarea class="field" id="cd_notes" placeholder="Route, how it felt, anything worth remembering">${esc(d.notes)}</textarea></label>
    <button class="btn big" data-a="cdSave">${ic('check')}Save cardio</button><button class="btn dark" data-a="closeSheet">Cancel</button></div>`);
   return sh;
@@ -107,7 +109,7 @@ function cdSave(){
   else startedAt=new Date(day+'T12:00:00').toISOString();
   const w={id:d.id||uid('w_'),name:d.kind==='other'?(String(d.name||'').replace(/\s+/g,' ').trim().slice(0,40)||k.n):k.n,type:'cardio',programId:null,dayId:null,
     startedAt,endedAt:new Date(new Date(startedAt).getTime()+dur*1000).toISOString(),day,durationSec:dur,notes:String(d.notes||'').trim(),
-    exercises:[],cardio:c,createdAt:old?old.createdAt:new Date().toISOString(),sample:false};
+    exercises:[],cardio:c,createdAt:old?old.createdAt:new Date().toISOString(),sample:false,private:!!d.priv};
   if(old)w.editedAt=new Date().toISOString();
   put('workouts',w);ls.set('onyx:cdkind',d.kind);
   closeSheet();S.ui.cd=null;S.ui.sid=w.id;S.ui.edit=false;toast(old?'Cardio updated':'Cardio saved. Nice work.');go('history');render();
@@ -124,7 +126,8 @@ function openPastSheet(){
 
 /* ---------- sharing sessions with a crew ---------- */
 const Share={busy:false,dirty:false,timer:null};
-const shareOn=()=>S.mode==='cloud'&&!!settings().shareSessions;
+const shareWanted=()=>settings().shareSessions!==false;
+const shareOn=()=>S.mode==='cloud'&&shareWanted()&&S.crews.length>0;
 const shareKey=()=>'onyx:shared:'+S.uid;
 function shareSent(){try{return JSON.parse(ls.get(shareKey())||'{}')||{}}catch(e){return {}}}
 function shareSave(m){ls.set(shareKey(),JSON.stringify(m))}
@@ -133,6 +136,7 @@ function sharePayload(w){
   const st=sessionStats(w),cardio=w.type==='cardio';
   const b={name:String(w.name||'Workout').slice(0,60),type:cardio?'cardio':'strength',durationSec:w.durationSec||0,startedAt:w.startedAt,
     sum:{exs:st.exs,sets:st.sets,vol:Math.round(st.vol)},
+    top:cardio?[]:(w.exercises||[]).map(ex=>{let b=null;cleanSets(ex.sets).forEach(s=>{if(!b||s.w>b.w||(s.w===b.w&&s.r>b.r))b={w:s.w,r:s.r}});return b&&b.w>0?{n:ex.name,w:b.w,r:b.r}:null}).filter(Boolean).sort((x,y)=>y.w-x.w).slice(0,3),
     pbs:cardio?[]:pbsForWorkout(w.id).slice(0,8).map(e=>({n:exInfo(e.exId).name,t:pbText(e)})),
     exercises:(w.exercises||[]).slice(0,40).map(ex=>({name:ex.name,muscle:ex.muscle,sets:cleanSets(ex.sets).slice(0,30).map(s=>({w:s.w,r:s.r,pb:s.pb&&s.pb.length?1:0}))})).filter(e=>e.sets.length)};
   if(cardio)b.cardio=w.cardio||{};
@@ -148,7 +152,7 @@ async function shareSync(){
   Share.busy=true;
   try{
     const sent=shareSent(),cut=addDays(dayKey(new Date()),-120);
-    const elig=D().sessions.filter(w=>!w.sample&&w.day>=cut).slice(-150);
+    const elig=D().sessions.filter(w=>!w.sample&&!w.private&&w.day>=cut).slice(-150);
     const ids=new Set(elig.map(w=>w.id)),items=[],mark={};
     elig.forEach(w=>{const body=sharePayload(w),sig=hash(JSON.stringify([w.day,body]));if(sent[w.id]!==sig){items.push({wid:w.id,day:w.day,body});mark[w.id]=sig}});
     Object.keys(sent).forEach(id=>{if(!ids.has(id)){items.push({wid:id,remove:true});mark[id]=null}});
@@ -163,10 +167,10 @@ async function shareSync(){
   if(Share.dirty){Share.dirty=false;shareDirty()}
 }
 function shareCard(){
-  const on=shareOn();
+  const on=shareWanted();
   return `<div class="card"><h3 style="margin-bottom:6px">Share sessions with my crews</h3><div class="muted" style="font-size:13px;margin-bottom:12px">${on
-    ?'Your crew members can open your sessions to see what you trained and how heavy you lifted, and can comment on them. Session notes are never shared.'
-    :'Off. Your sessions are private. Turn this on and crew members can see what you trained and how heavy you lifted, and comment on it. Session notes are never shared.'}</div>
+    ?'Your finished workouts appear in your crew feed. Crew members can open them to see what you trained and how heavy you lifted, react and comment. You can mark any single workout Private. Session notes are never shared.'
+    :'Off. None of your workouts are shared. Turn this on and your finished workouts appear in your crew feed. Session notes are never shared.'}</div>
    <div class="row" style="gap:6px"><button class="pill" data-a="shareSet" data-v="1" aria-pressed="${on}">On</button><button class="pill" data-a="shareSet" data-v="0" aria-pressed="${!on}">Off</button></div>
    <div class="muted" style="font-size:12px;margin-top:10px">Turning it off removes your shared sessions and their comments from the crew straight away.</div></div>`;
 }
@@ -182,11 +186,12 @@ async function feedLoad(force){
     const r=await api('GET','/api/feed/'+id);
     if(id!==S.crewId)return;
     const sig=JSON.stringify(r.items),changed=S.feed.id!==id||S.feed.sig!==sig||S.feed.state!=='ok';
-    S.feed={id,items:r.items,state:'ok',sig};
-    if((changed||force)&&S.route==='crew'&&S.ui.cview==='feed'&&!S.ui.shared)requestRender();
+    S.feed={id,items:r.items,state:'ok',sig,more:r.items.length>=30};
+    if((changed||force)&&S.route==='home'&&!S.ui.shared)requestRender();
+    avSync(r.items.map(x=>({id:x.owner,av:x.av})));
   }catch(e){
     S.feed.state=e.status===0?'offline':'error';
-    if(S.route==='crew'&&S.ui.cview==='feed'&&!S.ui.shared)requestRender();
+    if(S.route==='home'&&!S.ui.shared)requestRender();
   }
 }
 async function activityLoad(){
@@ -204,7 +209,7 @@ let annId=0;
 function announce(){
   const fresh=S.act.items.filter(x=>x.id>annId&&(!S.act.seen||x.at>S.act.seen));
   const top=S.act.items.reduce((m,x)=>Math.max(m,x.id),annId);
-  const viewing=S.route==='crew'&&S.ui.cview==='feed'&&!S.ui.shared;
+  const viewing=S.route==='home'&&!S.ui.shared;
   annId=top;
   if(!fresh.length||viewing)return;
   const one=fresh[0],many=fresh.length>1;
@@ -216,7 +221,7 @@ function markSeen(){
   ls.set('onyx:seenAct:'+S.uid,t);S.act.seen=t;S.act.count=0;updateBadge();
 }
 function updateBadge(){
-  $$('[data-nv="crew"]').forEach(b=>{
+  $$('[data-nv="home"]').forEach(b=>{
     let x=b.querySelector('.bdg');
     if(S.act.count>0){if(!x){x=document.createElement('i');x.className='bdg';b.appendChild(x)}x.textContent=S.act.count>9?'9+':String(S.act.count)}
     else if(x)x.remove();
@@ -226,7 +231,7 @@ function extraPoll(){
   if(S.mode!=='cloud')return;
   activityLoad();
   if(S.ui.shared)fetchShared(true);
-  else if(S.route==='crew'&&S.ui.cview==='feed')feedLoad();
+  else if(S.route==='home')feedLoad();
 }
 function ago(iso){
   const t=Date.parse(iso);if(!t)return '';
@@ -294,42 +299,24 @@ function vShared(){
   const blocks=(b.exercises||[]).map(ex=>`<div class="card"><div class="row sb" style="align-items:flex-start"><div><h3 style="font-size:24px">${esc(ex.name)}</h3><div class="muted" style="font-size:12px;margin-top:2px">${esc(MUSCLE_LABEL[ex.muscle]||'')}</div></div></div>
    <table class="tbl" style="margin-top:8px"><thead><tr><th>Set</th><th>kg</th><th>Reps</th></tr></thead><tbody>${ex.sets.map((s,i)=>`<tr><td>${i+1}</td><td class="n">${kg(s.w)}</td><td class="n">${s.r}${s.pb?` <span class="badge-pb">PB</span>`:''}</td></tr>`).join('')}</tbody></table></div>`).join('');
   return `<div class="wrap">${back}<div class="stack">
-   <div><div class="date label" style="color:var(--champ)">${esc(d.mine?'You':d.name)} · ${fromDay(d.day).toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long'})}</div><h1 style="font-size:38px;margin-top:6px">${esc(b.name||'Workout')}</h1></div>
-   ${tiles}${pbs}${blocks}
+   <div class="row" style="gap:12px;align-items:center">${avHTML(d.owner,d.name,52,true)}<div class="grow"><div class="date label" style="color:var(--champ)">${esc(d.mine?'You':d.name)} · ${esc(postTime(b,d.day))}</div><h1 style="font-size:34px;margin-top:4px">${esc(b.name||'Workout')}</h1></div></div>
+   ${reactBar(d.owner,d.wid,d.reactions)}${tiles}${pbs}${blocks}
    <div class="card"><div class="sec-h" style="margin:0 0 8px"><h2 style="font-size:22px">Comments</h2></div><div id="cmwrap">${commentsHTML(d.owner,d.wid)}</div></div></div></div>`;
-}
-function feedView(){
-  const crew=curCrew();
-  const f=S.feed,items=f.id===S.crewId?f.items:[];
-  const prompt=shareOn()?`<div class="row sb" style="align-items:center"><span class="chip gold">Sharing on</span><button class="link" data-a="shareSet" data-v="0">Turn off</button></div>`
-    :`<div class="card gold"><h3 style="margin-bottom:6px">Share your sessions</h3><div class="muted" style="font-size:13px;margin-bottom:12px">Let ${esc(crew?crew.name:'your crew')} see what you train and how heavy you lift, and comment on it. Session notes stay private. You can turn this off any time.</div><button class="btn" data-a="shareSet" data-v="1">Share my sessions</button></div>`;
-  const newer=S.act.items.filter(x=>!S.act.seen||x.at>S.act.seen);
-  const act=S.act.items.length?`<div class="card"><div class="sec-h" style="margin:0 0 4px"><h2 style="font-size:22px">Comments on your sessions</h2></div><div class="list">${S.act.items.slice(0,5).map(x=>`<button class="li" data-a="openOwn" data-w="${esc(x.wid)}"><div class="pbmark">${ic('note')}</div><div class="grow"><div class="t ell">${esc(x.name)} on ${esc(x.title||'your session')}${newer.some(n=>n.id===x.id)?' <span class="chip gold" style="height:20px;font-size:10.5px;margin-left:4px">New</span>':''}</div><div class="s ell">${esc(x.text)}</div></div></button>`).join('')}</div></div>`:'';
-  let list;
-  if(f.state==='idle'||(f.id!==S.crewId&&f.state!=='error'&&f.state!=='offline'))list=`<div class="card empty"><div>Loading sessions…</div></div>`;
-  else if(f.state==='offline')list=`<div class="card empty"><div>You are offline. Sessions load when you are back online.</div></div>`;
-  else if(f.state==='error')list=`<div class="card empty"><div>Sessions could not be loaded. Your own data is safe. Try again in a moment.</div></div>`;
-  else if(!items.length)list=`<div class="card empty"><h3>No sessions shared yet</h3><div>When crew members share their sessions, you can open them here to see what they trained and how heavy they lifted.</div></div>`;
-  else list=`<div class="card"><div class="list">${items.map(it=>{
-    const b=it.body||{},cardio=b.type==='cardio';
-    const sub=cardio?cardioLine({durationSec:b.durationSec,cardio:b.cardio||{}}):`${it.exercises} exercise${it.exercises===1?'':'s'} · ${(b.sum||{}).sets||0} set${((b.sum||{}).sets||0)===1?'':'s'} · ${fmtVol((b.sum||{}).vol)} kg`;
-    return `<button class="li" data-a="openShared" data-o="${esc(it.owner)}" data-w="${esc(it.wid)}"><div class="rank r${it.mine?'1':'x'}" style="flex:none">${esc((it.name||'?').slice(0,1).toUpperCase())}</div>
-     <div class="grow"><div class="t ell">${esc(it.name)}${it.mine?' (you)':''} · ${esc(b.name||'Workout')}${cardio?' <span class="chip" style="height:20px;font-size:10.5px;margin-left:4px">Cardio</span>':''}${(b.pbs||[]).length?` <span class="badge-pb" style="margin-left:4px">${ic('trophy')}${b.pbs.length}</span>`:''}</div><div class="s ell">${fmtDate(it.day)} · ${esc(sub)}</div></div>
-     <div class="r s" style="display:flex;align-items:center;gap:4px">${it.comments?`${ic('note')}${it.comments}`:''}</div></button>`}).join('')}</div></div>`;
-  return `${prompt}${act}${list}`;
 }
 function afterRender(){
   updateBadge();
-  if(S.route==='crew'&&S.ui.cview==='feed'&&!S.ui.shared){
+  if(S.route==='home'&&!S.ui.shared){
     if(S.feed.id!==S.crewId||S.feed.state==='idle')feedLoad();
-    activityLoad().then(()=>{});
+    activityLoad();
     if(S.act.items.length)markSeen();
   }
-  if(S.route==='crew'&&S.ui.shared&&!S.ui.shared.data&&!S.ui.shared.fetching){S.ui.shared.fetching=true;fetchShared().finally(()=>{if(S.ui.shared)S.ui.shared.fetching=false})}
+  if(S.ui.shared&&!S.ui.shared.data&&!S.ui.shared.fetching){S.ui.shared.fetching=true;fetchShared().finally(()=>{if(S.ui.shared)S.ui.shared.fetching=false})}
   if(S.route==='history'&&S.ui.sid&&!S.ui.edit&&$('#cmwrap')&&shareOn()){
     const k=S.uid+'/'+S.ui.sid;
     if(S.cm.key!==k||S.cm.state==='loading')loadComments(S.uid,S.ui.sid);else paintComments();
   }
+  const f=$('#avfile');if(f)f.onchange=onAvatarFile;
+  shareNotice();
 }
 
 /* ---------- actions ---------- */
@@ -341,21 +328,21 @@ const EXTRA_A={
   const name=(($('#pname')&&$('#pname').value)||'').replace(/\s+/g,' ').trim().slice(0,40)||'Workout';
   closeSheet();startWorkout({name,past:day});setTimeout(openAddEx,60);
  },
+ togglePrivate(el){const w=S.workouts[el.dataset.id];if(!w)return;const now=!w.private;put('workouts',{...w,private:now,editedAt:new Date().toISOString()});toast(now?'Now private. Removed from the crew feed.':'Shared with your crew.');render()},
  cardioSheet(){closeSheet();S.ui.cd=cdDraft();openCardioSheet()},
  cardioEdit(el){S.ui.cd=cdDraft(el.dataset.id);openCardioSheet()},
  cdKind(el){cdRead();S.ui.cd.kind=el.dataset.k;openCardioSheet()},
  cdSave(){cdSave()},
  shareSet(el){
   const on=el.dataset.v==='1';
-  if(on===shareOn())return;
+  if(on===shareWanted())return;
   setSetting({shareSessions:on});
-  if(on){toast('Sharing is on. Your crews can now see your sessions.');shareSync();render()}
+  if(on){toast('Sharing is on. Your crews can now see your workouts.');shareSync();render()}
   else{
     api('POST','/api/unshare').then(()=>{shareSave({});toast('Sharing is off. Your sessions were removed from the crew.');render()})
       .catch(e=>{setSetting({shareSessions:true});toast(e.message||'Could not stop sharing. Try again.');render()});
   }
  },
- cview(el){S.ui.cview=el.dataset.v;S.ui.shared=null;render()},
  openShared(el){S.ui.shared={owner:el.dataset.o,wid:el.dataset.w,data:null,state:'loading'};S.cm={key:'',list:[],state:'idle',sig:''};render()},
  sharedBack(){S.ui.shared=null;S.cm={key:'',list:[],state:'idle',sig:''};render();feedLoad(true)},
  openOwn(el){const id=el.dataset.w;if(!S.workouts[id]||S.workouts[id].deleted){toast('That session is no longer in your history');return}S.ui.shared=null;S.ui.sid=id;S.ui.edit=false;S.ui.draft=null;go('history');render()},

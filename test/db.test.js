@@ -291,6 +291,50 @@ module.exports = async function run() {
   r = await rpc(db, alice, 'get_docs');
   ok(r.status === 200, 'private workouts are untouched by sharing');
 
+  section('reactions and profile pictures');
+  const jpg = 'data:image/jpeg;base64,' + 'A'.repeat(400);
+  r = await rpc(db, alice, 'set_avatar', { p_img: jpg });
+  ok(r.status === 200 && r.body.av > 0, 'alice sets a picture', r);
+  r = await rpc(db, alice, 'set_avatar', { p_img: 'data:text/html;base64,AAAA' });
+  ok(r.status === 400, 'only jpeg or webp pictures are accepted', r);
+  r = await rpc(db, alice, 'set_avatar', { p_img: 'data:image/jpeg;base64,' + 'A'.repeat(31000) });
+  ok(r.status === 413, 'huge picture rejected', r);
+  r = await rpc(db, alice, 'set_avatar', { p_img: 'data:image/jpeg;base64,<script>' });
+  ok(r.status === 400, 'picture with odd characters rejected', r);
+  r = await rpc(db, bob, 'crew_avatars', { p_crew: crew2.id });
+  const aid = Object.keys(r.body.avatars).find((k) => r.body.avatars[k].img === jpg);
+  ok(r.status === 200 && aid, 'bob can fetch alice\'s picture', r);
+  r = await rpc(db, bob, 'crew_avatars', { p_crew: crew2.id, p_have: { [aid]: r.body.avatars[aid].v } });
+  ok(!r.body.avatars[aid], 'unchanged pictures are not sent again');
+  r = await rpc(db, erin, 'crew_avatars', { p_crew: crew2.id });
+  ok(r.status === 404, 'a stranger cannot fetch crew pictures', r);
+  r = await rpc(db, alice, 'me');
+  ok(r.body.user.av > 0, 'me includes the picture version');
+  await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_r1', day: '2026-12-05', body: { name: 'Pull day', type: 'strength', exercises: [] } }] });
+  r = await rpc(db, bob, 'react', { p_owner: alice, p_wid: 'w_r1', p_kind: 'fire' });
+  ok(r.status === 200 && r.body.reactions.fire.n === 1 && r.body.reactions.fire.mine === true, 'bob reacts with fire', r);
+  r = await rpc(db, bob, 'react', { p_owner: alice, p_wid: 'w_r1', p_kind: 'beast' });
+  r = await rpc(db, alice, 'react', { p_owner: alice, p_wid: 'w_r1', p_kind: 'fire' });
+  ok(r.body.reactions.fire.n === 2 && r.body.reactions.beast.n === 1, 'reactions are counted per kind', r.body);
+  r = await rpc(db, bob, 'react', { p_owner: alice, p_wid: 'w_r1', p_kind: 'fire' });
+  ok(r.body.reactions.fire.n === 1 && r.body.reactions.fire.mine === false, 'tapping again removes the reaction', r.body);
+  r = await rpc(db, bob, 'react', { p_owner: alice, p_wid: 'w_r1', p_kind: 'lol' });
+  ok(r.status === 400, 'unknown reaction rejected', r);
+  r = await rpc(db, erin, 'react', { p_owner: alice, p_wid: 'w_r1', p_kind: 'fire' });
+  ok(r.status === 404, 'a stranger cannot react', r);
+  r = await rpc(db, bob, 'crew_feed', { p_crew: crew2.id });
+  const it = r.body.items.find((x) => x.wid === 'w_r1');
+  ok(it && it.reactions.beast.n === 1 && it.av > 0, 'feed carries reactions and picture version', it);
+  r = await rpc(db, bob, 'get_shared', { p_owner: alice, p_wid: 'w_r1' });
+  ok(r.body.reactions.beast.mine === true, 'session view carries my reactions');
+  r = await rpc(db, bob, 'crew_board', { p_id: crew2.id });
+  ok(r.body.members.some((m) => m.av > 0), 'leaderboard members carry the picture version');
+  await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_r1', remove: true }] });
+  r = await rpc(db, bob, 'get_shared', { p_owner: alice, p_wid: 'w_r1' });
+  ok(r.status === 404, 'unsharing removes reactions with the session');
+  r = await rpc(db, alice, 'set_avatar', { p_img: '' });
+  ok(r.body.av === 0, 'a picture can be removed');
+
   section('the API cannot reach private things');
   const attempts = [
     ['direct table read', `select * from onyx.docs`],
