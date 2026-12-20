@@ -117,7 +117,7 @@ function startCard(){
   if(a)return `<div class="card gold"><div class="label">In progress</div><h3 style="margin:6px 0 12px">${esc(a.name)}</h3><button class="btn big" data-a="resume">${ic('play')}Resume workout</button></div>`;
   const next=plan&&plan.day&&!plan.doneToday.length?plan:null;
   return `<div class="stack" style="gap:10px"><button class="btn big" data-a="${next?'startDay':'startSheet'}"${next?` data-p="${esc(plan.program.id)}" data-d="${esc(plan.day.id)}"`:''}>${ic('play')}${next?'Start '+esc(plan.day.name):'Start workout'}</button>
-   <div class="row" style="gap:8px"><button class="btn dark grow sm" data-a="pastSheet">${ic('plus')}Past workout</button><button class="btn dark grow sm" data-a="cardioSheet">${ic('plus')}Cardio</button></div></div>`;
+   <div class="row" style="gap:8px"><button class="btn dark grow sm" data-a="pastSheet">${ic('plus')}Past workout</button><button class="btn dark grow sm" data-a="cardioSheet">${ic('plus')}Cardio</button><button class="btn dark grow sm" data-a="pilatesSheet">${ic('plus')}Pilates</button></div></div>`;
 }
 function feedBody(){
   if(!S.crews.length){

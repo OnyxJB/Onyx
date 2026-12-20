@@ -95,6 +95,7 @@ function openStartSheet(){
   }
   h+=`<button class="li" data-a="startEmpty"><div class="grow"><div class="t">Empty workout</div><div class="s">Pick exercises as you go</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button>
    <button class="li" data-a="pastSheet"><div class="grow"><div class="t">Log a past workout</div><div class="s">Already trained? Fill it in now, no timer</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button>
+   <button class="li" data-a="pilatesSheet"><div class="grow"><div class="t">Log pilates</div><div class="s">Time, calories, muscles worked and more</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button>
    <button class="li" data-a="cardioSheet"><div class="grow"><div class="t">Log cardio</div><div class="s">Bike, row, treadmill, stairs and more</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button></div>`;
   if(rec.length){h+=`<div class="label" style="margin:16px 0 4px">Repeat a recent workout</div><div class="list">`+rec.map(w=>`<button class="li" data-a="dupSession" data-id="${esc(w.id)}"><div class="grow"><div class="t">${esc(w.name)}</div><div class="s">${fmtDate(w.day)} · ${w.exercises.length} exercises</div></div>${ic('copy').replace('<svg','<svg class="chev"')}</button>`).join('')+`</div>`}
   openSheet(h);

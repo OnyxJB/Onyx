@@ -10,8 +10,11 @@ const CARDIO={
   walk:{n:'Walk',pace:'km',f:['dist','incline']},
   stairs:{n:'Stair stepper',pace:null,f:['level','floors']},
   ellip:{n:'Cross trainer',pace:null,f:['dist','level']},
-  other:{n:'Other cardio',pace:null,f:['dist','level']}
+  other:{n:'Other cardio',pace:null,f:['dist','level']},
+  pilates:{n:'Pilates',pace:null,f:[],pil:true}
 };
+const PIL_STYLES=['Mat','Reformer','Clinical','Barre','Other'],PIL_INTENS=['Light','Moderate','Hard'],
+  PIL_MUSCLES=['Core','Glutes','Back','Hips','Legs','Arms','Shoulders','Chest','Full body'];
 const CF={dist:['Distance (km)','decimal','0.0'],level:['Level','decimal','0'],incline:['Incline (%)','decimal','0'],floors:['Floors climbed','numeric','0'],spm:['Strokes per minute','numeric','0']};
 const cdNum=v=>{const n=parseFloat(String(v==null?'':v).replace(',','.'));return isFinite(n)&&n>=0?Math.round(n*100)/100:null};
 const fmtMS=s=>{const t=Math.round(s),m=Math.floor(t/60);return m+':'+pad(t%60)};
@@ -36,11 +39,14 @@ function cardioLine(w){
   if(p)b.push(p.text);
   if(c.level>0)b.push('Level '+fmtNum(c.level,1));
   if(c.floors>0)b.push(fmtNum(c.floors,0)+' floors');
+  if(c.style)b.push(c.style);
+  if(c.inten)b.push(c.inten);
+  if(c.cal>0)b.push(fmtNum(c.cal,0)+' kcal');
   return b.join(' · ');
 }
 function cardioRow(w){
   const c=w.cardio||{};
-  return `<button class="li" data-a="openSession" data-id="${esc(w.id)}"><div class="grow"><div class="t ell">${esc(w.name)} <span class="chip" style="margin-left:6px;height:20px;font-size:10.5px">Cardio</span></div>
+  return `<button class="li" data-a="openSession" data-id="${esc(w.id)}"><div class="grow"><div class="t ell">${esc(w.name)} <span class="chip" style="margin-left:6px;height:20px;font-size:10.5px">${c.kind==='pilates'?'Pilates':'Cardio'}</span></div>
   <div class="s ell">${fmtDate(w.day)} · ${esc(cardioLine(w))}</div></div><div class="r"><div class="num" style="font-size:20px">${c.dist>0?fmtNum(c.dist,1):fmtDur(w.durationSec)}</div><div class="s">${c.dist>0?'km':'time'}</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button>`;
 }
 function cardioTiles(w){
@@ -53,11 +59,14 @@ function cardioTiles(w){
   if(c.spm>0)t.push(['Strokes/min',fmtNum(c.spm,0)]);
   if(c.hr>0)t.push(['Heart rate',fmtNum(c.hr,0)+' bpm']);
   if(c.cal>0)t.push(['Calories',fmtNum(c.cal,0)]);
-  return `<div class="stats" style="grid-template-columns:repeat(2,1fr)">${t.map(x=>`<div class="card stat" style="padding:14px 10px"><div class="num" style="font-size:28px">${esc(x[1])}</div><div class="label">${esc(x[0])}</div></div>`).join('')}</div>`;
+  if(c.style)t.push(['Style',c.style]);
+  if(c.inten)t.push(['Intensity',c.inten]);
+  const mus=(c.muscles||[]).filter(m=>PIL_MUSCLES.includes(m));
+  return `<div class="stats" style="grid-template-columns:repeat(2,1fr)">${t.map(x=>`<div class="card stat" style="padding:14px 10px"><div class="num" style="font-size:${String(x[1]).length>9?22:28}px">${esc(x[1])}</div><div class="label">${esc(x[0])}</div></div>`).join('')}</div>${mus.length?`<div class="card" style="margin-top:10px"><div class="label" style="margin-bottom:8px">Muscles worked</div><div class="row wrap" style="gap:6px">${mus.map(m=>`<span class="chip gold">${esc(m)}</span>`).join('')}</div></div>`:''}`;
 }
 const privBtn=w=>S.mode==='cloud'?`<button class="btn ghost grow sm" data-a="togglePrivate" data-id="${esc(w.id)}">${w.private?'Share with crew':'Make private'}</button>`:'';
 function vCardioSession(w){
-  return `<div class="wrap"><div class="row" style="margin:6px 0 8px"><button class="iconbtn" data-a="backHist" aria-label="Back to history" style="margin-left:-10px">${ic('back')}</button><span class="label">Cardio</span></div><div class="stack">
+  return `<div class="wrap"><div class="row" style="margin:6px 0 8px"><button class="iconbtn" data-a="backHist" aria-label="Back to history" style="margin-left:-10px">${ic('back')}</button><span class="label">${(w.cardio||{}).kind==='pilates'?'Pilates':'Cardio'}</span></div><div class="stack">
   <div><div class="date label" style="color:var(--champ)">${fromDay(w.day).toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div><h1 style="font-size:38px;margin-top:6px">${esc(w.name)}</h1>${w.notes?`<p class="muted" style="margin:8px 0 0">${esc(w.notes)}</p>`:''}</div>
   ${cardioTiles(w)}
   <div class="row" style="gap:8px"><button class="btn ghost grow sm" data-a="cardioEdit" data-id="${esc(w.id)}">${ic('edit')}Edit</button>${privBtn(w)}<button class="btn danger sm" data-a="delAsk" aria-label="Delete session">${ic('trash')}</button></div><div id="delbox"></div>
@@ -68,29 +77,34 @@ function cdDraft(id){
   if(w){
     const c=w.cardio||{},k=CARDIO[c.kind]||CARDIO.other;
     return {id,kind:CARDIO[c.kind]?c.kind:'other',name:w.name,day:w.day,startedAt:w.startedAt,mins:String(Math.round((w.durationSec||0)/60)),dist:c.dist||'',level:c.level||'',incline:c.incline||'',floors:c.floors||'',
-      spm:c.spm||'',pace:paceStr(k.pace,c.pace),hr:c.hr||'',cal:c.cal||'',notes:w.notes||'',priv:!!w.private};
+      spm:c.spm||'',pace:paceStr(k.pace,c.pace),hr:c.hr||'',cal:c.cal||'',notes:w.notes||'',priv:!!w.private,style:c.style||'',inten:c.inten||'',muscles:(c.muscles||[]).slice()};
   }
-  return {id:null,kind:ls.get('onyx:cdkind')&&CARDIO[ls.get('onyx:cdkind')]?ls.get('onyx:cdkind'):'bike',name:'',day:dayKey(new Date()),mins:'',dist:'',level:'',incline:'',floors:'',spm:'',pace:'',hr:'',cal:'',notes:'',priv:false};
+  const lk=ls.get('onyx:cdkind');
+  return {id:null,kind:lk&&CARDIO[lk]&&!CARDIO[lk].pil?lk:'bike',name:'',day:dayKey(new Date()),mins:'',dist:'',level:'',incline:'',floors:'',spm:'',pace:'',hr:'',cal:'',notes:'',priv:false,style:'',inten:'',muscles:[]};
 }
 const CD_KEYS=['name','day','mins','dist','level','incline','floors','spm','pace','hr','cal','notes'];
 function cdRead(){const d=S.ui.cd;if(!d)return;CD_KEYS.forEach(k=>{const el=$('#cd_'+k);if(el)d[k]=el.value});const pv=$('#cd_priv');if(pv)d.priv=pv.checked}
 function openCardioSheet(){
   const d=S.ui.cd,k=CARDIO[d.kind],fld=(key)=>{const f=CF[key];return `<label class="stack" style="gap:6px"><span class="label">${f[0]}</span><input class="field" id="cd_${key}" inputmode="${f[1]}" autocomplete="off" placeholder="${f[2]}" value="${esc(d[key])}"></label>`};
   const paceLbl=k.pace==='speed'?['Avg speed (km/h)','24.5']:k.pace==='km'?['Avg pace (min per km)','5:30']:k.pace==='500'?['Avg pace (per 500 m)','2:10']:null;
-  const sh=openSheet(`<h2>${d.id?'Edit cardio':'Log cardio'}</h2>
-   <div class="row wrap" style="gap:6px;margin-bottom:14px">${Object.entries(CARDIO).map(([id,c])=>`<button class="pill" data-a="cdKind" data-k="${id}" aria-pressed="${d.kind===id}">${c.n}</button>`).join('')}</div>
+  const pil=!!k.pil,pilBlock=pil?`<div class="stack" style="gap:6px"><span class="label">Style</span><div class="row wrap" style="gap:6px">${PIL_STYLES.map(x=>`<button class="pill" data-a="pilSet" data-f="style" data-v="${x}" aria-pressed="${d.style===x}">${x}</button>`).join('')}</div></div>
+   <div class="stack" style="gap:6px"><span class="label">Intensity</span><div class="row wrap" style="gap:6px">${PIL_INTENS.map(x=>`<button class="pill" data-a="pilSet" data-f="inten" data-v="${x}" aria-pressed="${d.inten===x}">${x}</button>`).join('')}</div></div>
+   <div class="stack" style="gap:6px"><span class="label">Muscles worked</span><div class="row wrap" style="gap:6px">${PIL_MUSCLES.map(x=>`<button class="pill" data-a="pilMus" data-v="${x}" aria-pressed="${d.muscles.includes(x)}">${x}</button>`).join('')}</div></div>`:'';
+  const sh=openSheet(`<h2>${d.id?'Edit ':'Log '}${pil?'pilates':'cardio'}</h2>
+   ${pil?'':`<div class="row wrap" style="gap:6px;margin-bottom:14px">${Object.entries(CARDIO).filter(([id,c])=>!c.pil).map(([id,c])=>`<button class="pill" data-a="cdKind" data-k="${id}" aria-pressed="${d.kind===id}">${c.n}</button>`).join('')}</div>`}
    <div class="stack" style="gap:12px">
-   ${d.kind==='other'?`<label class="stack" style="gap:6px"><span class="label">What did you do?</span><input class="field" id="cd_name" maxlength="40" placeholder="Stair climb, boxing, swim…" value="${esc(d.name)}"></label>`:''}
+   ${d.kind==='other'?`<label class="stack" style="gap:6px"><span class="label">What did you do?</span><input class="field" id="cd_name" maxlength="40" placeholder="Stair climb, boxing, swim…" value="${esc(d.name)}"></label>`:''}${pil?`<label class="stack" style="gap:6px"><span class="label">Class name (optional)</span><input class="field" id="cd_name" maxlength="40" placeholder="Reformer with Sam" value="${esc(d.name)}"></label>`:''}
    <div class="row" style="gap:10px"><label class="grow stack" style="gap:6px"><span class="label">Date</span><input class="field" type="date" id="cd_day" max="${dayKey(new Date())}" value="${esc(d.day)}"></label>
     <label class="grow stack" style="gap:6px"><span class="label">Time (min)</span><input class="field" id="cd_mins" inputmode="decimal" autocomplete="off" placeholder="30" value="${esc(d.mins)}"></label></div>
+   ${pilBlock}
    <div class="row" style="gap:10px">${k.f.slice(0,2).map(fld).map(h=>`<div class="grow">${h}</div>`).join('')}</div>
    ${k.f.length>2?`<div class="row" style="gap:10px">${k.f.slice(2).map(fld).map(h=>`<div class="grow">${h}</div>`).join('')}</div>`:''}
    ${paceLbl?`<label class="stack" style="gap:6px"><span class="label">${paceLbl[0]}</span><input class="field" id="cd_pace" inputmode="${k.pace==='speed'?'decimal':'text'}" autocomplete="off" placeholder="${paceLbl[1]}" value="${esc(d.pace)}"><span class="muted" style="font-size:12px">Leave blank and it is worked out from your distance and time.</span></label>`:''}
    <div class="row" style="gap:10px"><label class="grow stack" style="gap:6px"><span class="label">Avg heart rate</span><input class="field" id="cd_hr" inputmode="numeric" autocomplete="off" placeholder="bpm" value="${esc(d.hr)}"></label>
     <label class="grow stack" style="gap:6px"><span class="label">Calories</span><input class="field" id="cd_cal" inputmode="numeric" autocomplete="off" placeholder="kcal" value="${esc(d.cal)}"></label></div>
    <label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" id="cd_priv" ${d.priv?'checked':''} style="width:22px;height:22px;accent-color:#d4af37"><span><b>Keep this private</b><br><span class="muted" style="font-size:12px">Otherwise it is shared with your crew.</span></span></label>
-   <label class="stack" style="gap:6px"><span class="label">Notes</span><textarea class="field" id="cd_notes" placeholder="Route, how it felt, anything worth remembering">${esc(d.notes)}</textarea></label>
-   <button class="btn big" data-a="cdSave">${ic('check')}Save cardio</button><button class="btn dark" data-a="closeSheet">Cancel</button></div>`);
+   <label class="stack" style="gap:6px"><span class="label">Notes</span><textarea class="field" id="cd_notes" placeholder="${pil?'Exercises, how it felt, what to work on':'Route, how it felt, anything worth remembering'}">${esc(d.notes)}</textarea></label>
+   <button class="btn big" data-a="cdSave">${ic('check')}Save ${pil?'pilates':'cardio'}</button><button class="btn dark" data-a="closeSheet">Cancel</button></div>`);
   return sh;
 }
 function cdSave(){
@@ -100,6 +114,7 @@ function cdSave(){
   const day=d.day&&d.day<=dayKey(new Date())?d.day:dayKey(new Date());
   const dur=Math.round(mins*60),c={kind:d.kind},put1=(key,v)=>{if(v!=null&&v>0)c[key]=v};
   k.f.forEach(key=>put1(key,cdNum(d[key])));
+  if(k.pil){if(d.style)c.style=d.style;if(d.inten)c.inten=d.inten;if(d.muscles&&d.muscles.length)c.muscles=d.muscles.filter(m=>PIL_MUSCLES.includes(m))}
   put1('pace',parsePace(d.pace,k.pace));put1('hr',cdNum(d.hr));put1('cal',cdNum(d.cal));
   const old=d.id&&S.workouts[d.id];
   let startedAt;
@@ -107,12 +122,12 @@ function cdSave(){
   else if(old)startedAt=new Date(day+'T'+pad(new Date(old.startedAt).getHours())+':'+pad(new Date(old.startedAt).getMinutes())+':00').toISOString();
   else if(day===dayKey(new Date()))startedAt=new Date(Date.now()-dur*1000).toISOString();
   else startedAt=new Date(day+'T12:00:00').toISOString();
-  const w={id:d.id||uid('w_'),name:d.kind==='other'?(String(d.name||'').replace(/\s+/g,' ').trim().slice(0,40)||k.n):k.n,type:'cardio',programId:null,dayId:null,
+  const w={id:d.id||uid('w_'),name:(d.kind==='other'||k.pil)?(String(d.name||'').replace(/\s+/g,' ').trim().slice(0,40)||(k.pil&&d.style&&d.style!=='Other'?d.style+' pilates':k.n)):k.n,type:'cardio',programId:null,dayId:null,
     startedAt,endedAt:new Date(new Date(startedAt).getTime()+dur*1000).toISOString(),day,durationSec:dur,notes:String(d.notes||'').trim(),
     exercises:[],cardio:c,createdAt:old?old.createdAt:new Date().toISOString(),sample:false,private:!!d.priv};
   if(old)w.editedAt=new Date().toISOString();
-  put('workouts',w);ls.set('onyx:cdkind',d.kind);
-  closeSheet();S.ui.cd=null;S.ui.sid=w.id;S.ui.edit=false;toast(old?'Cardio updated':'Cardio saved. Nice work.');go('history');render();
+  put('workouts',w);if(!k.pil)ls.set('onyx:cdkind',d.kind);
+  closeSheet();S.ui.cd=null;S.ui.sid=w.id;S.ui.edit=false;toast(old?(k.pil?'Pilates updated':'Cardio updated'):(k.pil?'Pilates saved. Nice work.':'Cardio saved. Nice work.'));go('history');render();
 }
 
 /* ---------- past workouts ---------- */
@@ -344,6 +359,9 @@ const EXTRA_A={
  cardioSheet(){closeSheet();S.ui.cd=cdDraft();openCardioSheet()},
  cardioEdit(el){S.ui.cd=cdDraft(el.dataset.id);openCardioSheet()},
  cdKind(el){cdRead();S.ui.cd.kind=el.dataset.k;openCardioSheet()},
+ pilatesSheet(){closeSheet();S.ui.cd=cdDraft();S.ui.cd.kind='pilates';openCardioSheet()},
+ pilSet(el){cdRead();const d=S.ui.cd,f=el.dataset.f,v=el.dataset.v;d[f]=d[f]===v?'':v;openCardioSheet()},
+ pilMus(el){cdRead();const d=S.ui.cd,v=el.dataset.v,i=d.muscles.indexOf(v);if(i>=0)d.muscles.splice(i,1);else d.muscles.push(v);openCardioSheet()},
  cdSave(){cdSave()},
  shareSet(el){
   const on=el.dataset.v==='1';

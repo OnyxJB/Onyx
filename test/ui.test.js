@@ -333,6 +333,18 @@ const SHOTS = process.env.SHOTS || '';
     await A.click('[data-a=mgAppr][data-v="0"]'); await A.click('[data-a=crewSave]'); await A.waitForTimeout(800);
     await C.context().close();
 
+    // pilates
+    await A.evaluate(() => { location.hash = '#home'; render(); });
+    await A.locator('[data-a=pilatesSheet]:visible').first().click();
+    await A.click('[data-a=pilSet][data-f=style][data-v=Reformer]'); await A.click('[data-a=pilSet][data-f=inten][data-v=Hard]');
+    await A.click('[data-a=pilMus][data-v=Core]'); await A.click('[data-a=pilMus][data-v=Glutes]');
+    await A.fill('#cd_mins', '45'); await A.fill('#cd_cal', '260'); await A.click('[data-a=cdSave]'); await A.waitForTimeout(500);
+    const pil = await A.evaluate(() => D().sessions.find((w) => w.cardio && w.cardio.kind === 'pilates'));
+    ok(pil && pil.name === 'Reformer pilates' && pil.durationSec === 2700 && pil.cardio.cal === 260 && pil.cardio.muscles.join() === 'Core,Glutes' && pil.cardio.inten === 'Hard', 'a pilates session saves its details', pil);
+    const pt = await A.textContent('#view');
+    ok(/Muscles worked/.test(pt) && /Core/.test(pt) && /Reformer/.test(pt) && /Calories/.test(pt), 'pilates shows time, calories, style and muscles');
+    await A.evaluate((id) => { remove('workouts', id); S.ui.sid = null; location.hash = '#history'; render(); }, pil.id);
+
     // turning sharing off clears it
     await A.evaluate(() => { location.hash = '#account'; render(); }); await A.waitForSelector('[data-a=shareSet]');
     await A.click('[data-a=shareSet][data-v="0"]'); await A.waitForTimeout(800);
