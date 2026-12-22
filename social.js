@@ -95,6 +95,7 @@ function postHTML(it){
   const ms=(b.ms||[]).slice(0,3).map(m=>`<span class="chip gold pbchip">${ic('star')}${esc(m)}</span>`).join('');
   return `<article class="card post">
    <div class="row" style="gap:12px;align-items:center">${avHTML(it.owner,it.name,44,true)}<div class="grow" style="min-width:0"><div class="t ell" style="font-weight:800;letter-spacing:.04em;text-transform:uppercase;font-size:14px">${esc(it.name)}${it.mine?' <span class="chip gold" style="height:20px;font-size:10.5px;margin-left:4px">You</span>':''}</div><div class="muted" style="font-size:12.5px">${esc(postTime(b,it.day))}</div></div></div>
+   ${b.ph?photoImg(it.owner,it.wid):''}
    <div class="pt">${cardio?'Logged ':'Completed '}${esc(b.name||'a workout')}</div>
    <div class="muted pm">${esc(meta)}</div>
    ${top?`<div class="hls">${top}</div>`:''}

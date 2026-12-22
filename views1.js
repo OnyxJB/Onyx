@@ -228,9 +228,11 @@ function openFinishSheet(){
    ${open?`<div class="banner" style="margin-bottom:12px">${open} set${open>1?'s are':' is'} not ticked off and will be left out of the saved session.</div>`:''}
    <div class="row" style="gap:10px;align-items:flex-end"><label class="grow stack" style="gap:6px"><span class="label">Date</span><input class="field" type="date" id="fdate" value="${esc(a.day)}"></label><label class="grow stack" style="gap:6px"><span class="label">Duration (min)</span><input class="field" inputmode="numeric" id="fdur" value="${Math.max(1,Math.round(dur/60))}"></label></div>
    <label class="row" style="gap:10px;margin-top:12px;cursor:pointer"><input type="checkbox" id="fpriv" style="width:22px;height:22px;accent-color:#d4af37"><span><b>Keep this workout private</b><br><span class="muted" style="font-size:12px">Otherwise it is shared with your crew.</span></span></label>
+   ${photoField()}
    <label class="stack" style="gap:6px;margin-top:12px"><span class="label">Session notes</span><textarea class="field" id="fnote" placeholder="Energy, sleep, anything worth remembering"></textarea></label>
    <div class="stack" style="margin-top:16px"><button class="btn big" id="fsave"${sets?'':' disabled'}>${ic('check')}Save workout</button><button class="btn dark" data-a="closeSheet">Keep training</button>
    <div id="fdisc"><button class="btn danger" style="width:100%" id="fdisc1">Discard workout</button></div></div>`);
+  S.ui.pphoto=null;photoMount(sh);
   $('#fdisc1',sh).onclick=()=>{$('#fdisc',sh).innerHTML=`<div class="inline-confirm"><span class="muted grow">Delete this unsaved workout?</span><button class="btn danger sm" id="fdisc2">Discard</button><button class="btn dark sm" id="fdisc3">Cancel</button></div>`;
     $('#fdisc2',sh).onclick=()=>{discardActive();closeSheet();toast('Workout discarded');go('home')};$('#fdisc3',sh).onclick=()=>{$('#fdisc',sh).innerHTML='<button class="btn danger" style="width:100%" id="fdisc1">Discard workout</button>';};};
   $('#fsave',sh).onclick=()=>{
@@ -238,7 +240,7 @@ function openFinishSheet(){
     const startedAt=day===a.day?a.startedAt:new Date(day+'T'+pad(new Date(a.startedAt).getHours())+':'+pad(new Date(a.startedAt).getMinutes())+':00').toISOString();
     const res=finishWorkout({day,durationSec:mins*60,notes:$('#fnote',sh).value.trim(),startedAt,private:$('#fpriv',sh).checked});
     if(!res){toast('Tick at least one set before saving');return}
-    closeSheet();S.ui.sid=res.w.id;S.ui.edit=false;
+    closeSheet();S.ui.sid=res.w.id;S.ui.edit=false;takePending(res.w.id);
     if(res.evs.length||(typeof newMilestones==='function'&&newMilestones(res.w.id).length))openCelebrate(res);else{toast('Workout saved. Nice work.');go('history')}
   };
 }

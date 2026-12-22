@@ -210,6 +210,9 @@ async function api(method,url,body){
       return await sbRpc('create_challenge',{p_crew:decodeURIComponent(m[1]),p_name:b.name,p_metric:b.metric,p_starts:b.starts,p_ends:b.ends,p_target:b.target==null||b.target===''?null:b.target});
     }
     if((m=u.match(/^\/api\/challenge\/([^/]+)$/)))return await sbRpc('delete_challenge',{p_id:decodeURIComponent(m[1])});
+    if(u==='/api/photo')return await sbRpc('set_photo',{p_wid:(body||{}).wid,p_img:(body||{}).img});
+    if(u==='/api/photo/delete')return await sbRpc('delete_photo',{p_wid:(body||{}).wid});
+    if((m=u.match(/^\/api\/photo\/([^/]+)\/([^/]+)$/)))return await sbRpc('get_photo',{p_owner:decodeURIComponent(m[1]),p_wid:decodeURIComponent(m[2])});
     if((m=u.match(/^\/api\/hof\/([^/]+)$/)))return await sbRpc('crew_hof',{p_crew:decodeURIComponent(m[1])});
     if(u==='/api/react'){return await sbRpc('react',{p_owner:(body||{}).owner,p_wid:(body||{}).wid,p_kind:(body||{}).kind})}
     if(u==='/api/avatar'){return await sbRpc('set_avatar',{p_img:(body||{}).img||''})}

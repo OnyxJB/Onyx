@@ -338,11 +338,22 @@ const SHOTS = process.env.SHOTS || '';
     await A.locator('[data-a=pilatesSheet]:visible').first().click();
     await A.click('[data-a=pilSet][data-f=style][data-v=Reformer]'); await A.click('[data-a=pilSet][data-f=inten][data-v=Hard]');
     await A.click('[data-a=pilMus][data-v=Core]'); await A.click('[data-a=pilMus][data-v=Glutes]');
-    await A.fill('#cd_mins', '45'); await A.fill('#cd_cal', '260'); await A.click('[data-a=cdSave]'); await A.waitForTimeout(500);
+    await A.fill('#cd_mins', '45'); await A.fill('#cd_cal', '260');
+    const png1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    await A.setInputFiles('#phfile', { name: 'gym.png', mimeType: 'image/png', buffer: png1 });
+    await A.waitForSelector('#phbox img', { timeout: 8000 });
+    ok(true, 'a photo can be added while logging');
+    await A.click('[data-a=cdSave]'); await A.waitForTimeout(500);
     const pil = await A.evaluate(() => D().sessions.find((w) => w.cardio && w.cardio.kind === 'pilates'));
     ok(pil && pil.name === 'Reformer pilates' && pil.durationSec === 2700 && pil.cardio.cal === 260 && pil.cardio.muscles.join() === 'Core,Glutes' && pil.cardio.inten === 'Hard', 'a pilates session saves its details', pil);
     const pt = await A.textContent('#view');
     ok(/Muscles worked/.test(pt) && /Core/.test(pt) && /Reformer/.test(pt) && /Calories/.test(pt), 'pilates shows time, calories, style and muscles');
+    ok(pil.photo === true && await A.locator('.phimg img').count() === 1, 'the session shows its photo');
+    await B.evaluate(() => { location.hash = '#home'; render(); });
+    await B.waitForSelector('.post .phimg img', { timeout: 30000 });
+    ok(true, 'a crew mate sees the photo on the feed post');
+    f = await rpc(shim.db, uidB, 'get_photo', { p_owner: uidA, p_wid: pil.id });
+    ok(f.status === 200, 'the photo is stored for the crew');
     await A.evaluate((id) => { remove('workouts', id); S.ui.sid = null; location.hash = '#history'; render(); }, pil.id);
 
     // turning sharing off clears it

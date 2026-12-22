@@ -940,6 +940,53 @@ begin
   return jsonb_build_object('records', rec, 'winners', wins);
 end $$;
 
+-- ---------------------------------------------------------------- session photos (gym selfies)
+create table if not exists onyx.photos (
+  owner_id uuid not null references auth.users (id) on delete cascade,
+  wid      text not null check (char_length(wid) between 1 and 64),
+  img      text not null,
+  at       timestamptz not null default now(),
+  primary key (owner_id, wid)
+);
+alter table onyx.photos enable row level security;
+
+create or replace function public.set_photo(p_wid text, p_img text) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid();
+begin
+  if p_wid is null or char_length(p_wid) not between 1 and 64 then raise exception 'bad_body' using errcode = 'PT400'; end if;
+  if p_img is null or length(p_img) > 140000 then raise exception 'too_large' using errcode = 'PT413'; end if;
+  if p_img !~ '^data:image/(jpeg|webp);base64,[A-Za-z0-9+/=]+$' then raise exception 'bad_body' using errcode = 'PT400'; end if;
+  if not exists (select 1 from onyx.photos where owner_id = u and wid = p_wid)
+     and (select count(*) from onyx.photos where owner_id = u) >= 500 then
+    raise exception 'limit' using errcode = 'PT400';
+  end if;
+  insert into onyx.photos (owner_id, wid, img) values (u, p_wid, p_img)
+    on conflict (owner_id, wid) do update set img = excluded.img, at = now();
+  return jsonb_build_object('ok', true);
+end $$;
+
+create or replace function public.delete_photo(p_wid text) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+begin
+  delete from onyx.photos where owner_id = onyx._uid() and wid = p_wid;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- You can see your own photos. Crew mates can see a photo only while its session is shared with a crew you are both in.
+create or replace function public.get_photo(p_owner uuid, p_wid text) returns jsonb
+language plpgsql stable security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); v text;
+begin
+  if p_owner <> u and (not onyx._shares_crew(u, p_owner)
+     or not exists (select 1 from onyx.shared where owner_id = p_owner and wid = p_wid)) then
+    raise exception 'not_found' using errcode = 'PT404';
+  end if;
+  select img into v from onyx.photos where owner_id = p_owner and wid = p_wid;
+  if v is null then raise exception 'not_found' using errcode = 'PT404'; end if;
+  return jsonb_build_object('img', v);
+end $$;
+
 create or replace function public.set_avatar(p_img text) returns jsonb
 language plpgsql security definer set search_path = onyx, pg_temp as $$
 declare u uuid := onyx._uid();
@@ -984,7 +1031,8 @@ begin
                                 'share_sessions', 'unshare_all', 'crew_feed', 'get_shared', 'add_comment',
                                 'delete_comment', 'my_activity', 'react', 'set_avatar', 'crew_avatars', 'crew_community',
                                 'crew_settings', 'regen_code', 'set_announcement', 'set_crew_image', 'crew_image', 'crew_requests',
-                                'decide_request', 'create_challenge', 'delete_challenge', 'crew_challenges', 'crew_hof')
+                                'decide_request', 'create_challenge', 'delete_challenge', 'crew_challenges', 'crew_hof',
+                                'set_photo', 'delete_photo', 'get_photo')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname = 'invite_info' then

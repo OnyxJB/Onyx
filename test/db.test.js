@@ -465,6 +465,31 @@ module.exports = async function run() {
   r = await rpc(db, alice, 'my_activity');
   ok(Array.isArray(r.body.reactions) && typeof r.body.rcount === 'number', 'activity carries reactions');
 
+  section('session photos');
+  const pimg = 'data:image/jpeg;base64,' + 'C'.repeat(500);
+  await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_ph', day: todayD, body: { name: 'Selfie day', type: 'strength', exercises: [], ph: 1 } }] });
+  r = await rpc(db, alice, 'set_photo', { p_wid: 'w_ph', p_img: pimg });
+  ok(r.status === 200, 'a photo is saved', r);
+  r = await rpc(db, alice, 'get_photo', { p_owner: alice, p_wid: 'w_ph' });
+  ok(r.body.img === pimg, 'the owner can read their photo');
+  r = await rpc(db, bob, 'get_photo', { p_owner: alice, p_wid: 'w_ph' });
+  ok(r.body.img === pimg, 'a crew mate can read the photo of a shared session');
+  r = await rpc(db, erin, 'get_photo', { p_owner: alice, p_wid: 'w_ph' });
+  ok(r.status === 404, 'a stranger cannot read the photo', r);
+  r = await rpc(db, alice, 'set_photo', { p_wid: 'w_ph2', p_img: pimg });
+  r = await rpc(db, bob, 'get_photo', { p_owner: alice, p_wid: 'w_ph2' });
+  ok(r.status === 404, 'a photo on a session that is not shared stays private', r);
+  r = await rpc(db, alice, 'set_photo', { p_wid: 'w_ph', p_img: 'data:text/html;base64,AAAA' });
+  ok(r.status === 400, 'a non-image is rejected');
+  r = await rpc(db, alice, 'set_photo', { p_wid: 'w_ph', p_img: 'data:image/jpeg;base64,' + 'D'.repeat(150000) });
+  ok(r.status === 413, 'an oversized photo is rejected', r);
+  await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_ph', remove: true }] });
+  r = await rpc(db, bob, 'get_photo', { p_owner: alice, p_wid: 'w_ph' });
+  ok(r.status === 404, 'un-sharing a session hides its photo from the crew', r);
+  r = await rpc(db, alice, 'delete_photo', { p_wid: 'w_ph' });
+  r = await rpc(db, alice, 'get_photo', { p_owner: alice, p_wid: 'w_ph' });
+  ok(r.status === 404, 'a deleted photo is gone');
+
   section('the API cannot reach private things');
   const attempts = [
     ['direct table read', `select * from onyx.docs`],
@@ -475,6 +500,7 @@ module.exports = async function run() {
     ['direct delete', `delete from onyx.docs`],
     ['helper function', `select onyx._crews_json('${alice}')`],
     ['helper uid', `select onyx._uid()`],
+    ['photos read', `select * from onyx.photos`],
     ['challenges read', `select * from onyx.challenges`],
     ['records read', `select * from onyx.records`],
     ['join requests read', `select * from onyx.join_requests`],

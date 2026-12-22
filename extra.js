@@ -69,6 +69,7 @@ function vCardioSession(w){
   return `<div class="wrap"><div class="row" style="margin:6px 0 8px"><button class="iconbtn" data-a="backHist" aria-label="Back to history" style="margin-left:-10px">${ic('back')}</button><span class="label">${(w.cardio||{}).kind==='pilates'?'Pilates':'Cardio'}</span></div><div class="stack">
   <div><div class="date label" style="color:var(--champ)">${fromDay(w.day).toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div><h1 style="font-size:38px;margin-top:6px">${esc(w.name)}</h1>${w.notes?`<p class="muted" style="margin:8px 0 0">${esc(w.notes)}</p>`:''}</div>
   ${cardioTiles(w)}
+  ${photoBlock(w)}
   <div class="row" style="gap:8px"><button class="btn ghost grow sm" data-a="cardioEdit" data-id="${esc(w.id)}">${ic('edit')}Edit</button>${privBtn(w)}<button class="btn danger sm" data-a="delAsk" aria-label="Delete session">${ic('trash')}</button></div><div id="delbox"></div>
   ${ownComments(w)}</div></div>`;
 }
@@ -103,8 +104,10 @@ function openCardioSheet(){
    <div class="row" style="gap:10px"><label class="grow stack" style="gap:6px"><span class="label">Avg heart rate</span><input class="field" id="cd_hr" inputmode="numeric" autocomplete="off" placeholder="bpm" value="${esc(d.hr)}"></label>
     <label class="grow stack" style="gap:6px"><span class="label">Calories</span><input class="field" id="cd_cal" inputmode="numeric" autocomplete="off" placeholder="kcal" value="${esc(d.cal)}"></label></div>
    <label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" id="cd_priv" ${d.priv?'checked':''} style="width:22px;height:22px;accent-color:#d4af37"><span><b>Keep this private</b><br><span class="muted" style="font-size:12px">Otherwise it is shared with your crew.</span></span></label>
+   ${d.id?'':photoField()}
    <label class="stack" style="gap:6px"><span class="label">Notes</span><textarea class="field" id="cd_notes" placeholder="${pil?'Exercises, how it felt, what to work on':'Route, how it felt, anything worth remembering'}">${esc(d.notes)}</textarea></label>
    <button class="btn big" data-a="cdSave">${ic('check')}Save ${pil?'pilates':'cardio'}</button><button class="btn dark" data-a="closeSheet">Cancel</button></div>`);
+  photoMount(sh);
   return sh;
 }
 function cdSave(){
@@ -126,7 +129,7 @@ function cdSave(){
     startedAt,endedAt:new Date(new Date(startedAt).getTime()+dur*1000).toISOString(),day,durationSec:dur,notes:String(d.notes||'').trim(),
     exercises:[],cardio:c,createdAt:old?old.createdAt:new Date().toISOString(),sample:false,private:!!d.priv};
   if(old)w.editedAt=new Date().toISOString();
-  put('workouts',w);if(!k.pil)ls.set('onyx:cdkind',d.kind);
+  put('workouts',w);if(!k.pil)ls.set('onyx:cdkind',d.kind);if(!old)takePending(w.id);
   closeSheet();S.ui.cd=null;S.ui.sid=w.id;S.ui.edit=false;toast(old?(k.pil?'Pilates updated':'Cardio updated'):(k.pil?'Pilates saved. Nice work.':'Cardio saved. Nice work.'));go('history');render();
 }
 
@@ -155,6 +158,7 @@ function sharePayload(w){
     pbs:cardio?[]:pbsForWorkout(w.id).slice(0,8).map(e=>({n:exInfo(e.exId).name,t:pbText(e)})),
     exercises:(w.exercises||[]).slice(0,40).map(ex=>({name:ex.name,muscle:ex.muscle,sets:cleanSets(ex.sets).slice(0,30).map(s=>({w:s.w,r:s.r,pb:s.pb&&s.pb.length?1:0}))})).filter(e=>e.sets.length)};
   if(cardio)b.cardio=w.cardio||{};
+  if(w.photo)b.ph=1;
   if(typeof newMilestones==='function'){const ms=newMilestones(w.id).map(a=>a.label);if(ms.length)b.ms=ms}
   return b;
 }
@@ -325,13 +329,14 @@ function vShared(){
    <table class="tbl" style="margin-top:8px"><thead><tr><th>Set</th><th>kg</th><th>Reps</th></tr></thead><tbody>${ex.sets.map((s,i)=>`<tr><td>${i+1}</td><td class="n">${kg(s.w)}</td><td class="n">${s.r}${s.pb?` <span class="badge-pb">PB</span>`:''}</td></tr>`).join('')}</tbody></table></div>`).join('');
   return `<div class="wrap">${back}<div class="stack">
    <div class="row" style="gap:12px;align-items:center">${avHTML(d.owner,d.name,52,true)}<div class="grow"><div class="date label" style="color:var(--champ)">${esc(d.mine?'You':d.name)} · ${esc(postTime(b,d.day))}</div><h1 style="font-size:34px;margin-top:4px">${esc(b.name||'Workout')}</h1></div></div>
-   ${reactBar(d.owner,d.wid,d.reactions)}${tiles}${pbs}${blocks}
+   ${b.ph?photoImg(d.owner,d.wid):''}${reactBar(d.owner,d.wid,d.reactions)}${tiles}${pbs}${blocks}
    <div class="card"><div class="sec-h" style="margin:0 0 8px"><h2 style="font-size:22px">Comments</h2></div><div id="cmwrap">${commentsHTML(d.owner,d.wid)}</div></div></div></div>`;
 }
 function afterRender(){
   updateBadge();
   if(typeof lbAfter==='function')lbAfter();
   if(typeof p3After==='function')p3After();
+  if(typeof photoBind==='function')photoBind();
   if(S.route==='home'&&!S.ui.shared){
     if(S.feed.id!==S.crewId||S.feed.state==='idle')feedLoad();
     activityLoad();
@@ -356,10 +361,10 @@ const EXTRA_A={
   closeSheet();startWorkout({name,past:day});setTimeout(openAddEx,60);
  },
  togglePrivate(el){const w=S.workouts[el.dataset.id];if(!w)return;const now=!w.private;put('workouts',{...w,private:now,editedAt:new Date().toISOString()});toast(now?'Now private. Removed from the crew feed.':'Shared with your crew.');render()},
- cardioSheet(){closeSheet();S.ui.cd=cdDraft();openCardioSheet()},
+ cardioSheet(){closeSheet();S.ui.pphoto=null;S.ui.cd=cdDraft();openCardioSheet()},
  cardioEdit(el){S.ui.cd=cdDraft(el.dataset.id);openCardioSheet()},
  cdKind(el){cdRead();S.ui.cd.kind=el.dataset.k;openCardioSheet()},
- pilatesSheet(){closeSheet();S.ui.cd=cdDraft();S.ui.cd.kind='pilates';openCardioSheet()},
+ pilatesSheet(){closeSheet();S.ui.pphoto=null;S.ui.cd=cdDraft();S.ui.cd.kind='pilates';openCardioSheet()},
  pilSet(el){cdRead();const d=S.ui.cd,f=el.dataset.f,v=el.dataset.v;d[f]=d[f]===v?'':v;openCardioSheet()},
  pilMus(el){cdRead();const d=S.ui.cd,v=el.dataset.v,i=d.muscles.indexOf(v);if(i>=0)d.muscles.splice(i,1);else d.muscles.push(v);openCardioSheet()},
  cdSave(){cdSave()},

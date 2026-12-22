@@ -49,7 +49,7 @@ Tell me what to change. I make the change and upload it to GitHub, and GitHub Pa
 
 - **Free limits (checked 9 December 2026):** Supabase allows 2 active projects, a 500 MB database and 5 GB of data transfer a month. One person's training is a few megabytes a year, so a crew of friends is far inside that.
 - **Quiet projects pause.** Supabase pauses free projects with almost no activity for a week. Your data is kept. Open the Supabase dashboard, choose the project and press **Resume project**, which works for up to a year. Opening ONYX every week or so keeps it awake.
-- **Anyone with the link can create an account.** Crews are the private part: someone only sees the crews they were invited to. Finished workouts are shared with your crews by default (exercises, sets and weights, never session notes), and crew members can react and comment. Mark any workout **private** when you finish it, or switch sharing off under Account. Turning it off removes the shared copies and their comments. Profile pictures are small photos shared with your crews only. A crew admin can require approval for new members, pin an announcement, set a crew picture, remove members and make a new invite code.
+- **Anyone with the link can create an account.** Crews are the private part: someone only sees the crews they were invited to. Finished workouts are shared with your crews by default (exercises, sets and weights, never session notes), and crew members can react and comment. Mark any workout **private** when you finish it, or switch sharing off under Account. Turning it off removes the shared copies and their comments. Profile pictures are small photos shared with your crews only. You can add a photo to any session; it is shared with your crew only while that session is shared, and stays private if you mark the session private. A crew admin can require approval for new members, pin an announcement, set a crew picture, remove members and make a new invite code.
 - **Your history is never deleted.** Removing something saves a marker, and every overwritten workout, exercise and program keeps its earlier version in a history table (at most one copy every 10 minutes while you edit). It is viewable in the Supabase Table Editor under the `onyx` schema.
 - **Backups:** use **Account, Full backup (JSON)** now and then and keep the file. I have not confirmed what automatic backups the Supabase free plan includes, so do not rely on them.
 - **Forgotten passwords:** there is no "forgot password" button yet, because that needs an email sending service. Changing your password while signed in works. If someone is locked out, let me know and we can add email reset.
@@ -58,7 +58,7 @@ Tell me what to change. I make the change and upload it to GitHub, and GitHub Pa
 
 ## What was and was not tested
 
-The database rules were tested on a real Postgres engine: 194 checks covering privacy between people, crew rules, history and what the public key can reach. The app was tested in a real browser against a local stand-in for Supabase built from its documentation: 127 checks covering sign-up, invite links, live updates, past workouts, cardio, pilates, session sharing, comments, reactions, profile pictures, the four-tab layout, the leaderboards, challenges, hall of fame, crew admin tools, milestones and recap, privacy, a second device, expired sign-ins, saving offline, removals, sign-out and opening with no signal.
+The database rules were tested on a real Postgres engine: 205 checks covering privacy between people, crew rules, history and what the public key can reach. The app was tested in a real browser against a local stand-in for Supabase built from its documentation: 131 checks covering sign-up, invite links, live updates, past workouts, cardio, pilates, session photos, session sharing, comments, reactions, profile pictures, the four-tab layout, the leaderboards, challenges, hall of fame, crew admin tools, milestones and recap, privacy, a second device, expired sign-ins, saving offline, removals, sign-out and opening with no signal.
 
 It has **not** been tested against a real Supabase project, because this workspace cannot reach one. The first run on the real thing may need a small fix. If anything looks wrong, tell me exactly what you see (a screenshot helps) and I will fix it.
 
@@ -67,6 +67,7 @@ It has **not** been tested against a real Supabase project, because this workspa
 - No build step. The site is the files in this folder; open `index.html` through any static server.
 - `config.js` holds the Supabase URL and public key.
 - `leaderboard.js` holds the weekly, monthly and all-time boards.
+- `photos.js` holds session photos (a gym selfie or picture on a session).
 - `phase3.js` holds crew admin tools, challenges, the hall of fame, milestones, the weekly recap, member profiles and notification choices.
 - `extra.js` holds past-workout logging, cardio sessions, session sharing, the crew Sessions feed and comments.
 - `supabase/schema.sql` is the whole database (safe to paste and run again whenever it changes): private tables in a schema called `onyx`, and public functions that check who is calling.
