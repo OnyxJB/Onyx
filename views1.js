@@ -182,12 +182,14 @@ function exCard(ex,xi,n){
 }
 function vWorkout(){
   const a=S.meta.active;
-  if(!a)return `<div class="wrap"><div class="empty card" style="margin-top:80px"><h3>No workout in progress</h3><div>Start from today's plan, repeat a previous session or build one as you go.</div><button class="btn" data-a="startSheet">${ic('play')}Start workout</button></div></div>`;
+  if(!a)return `<div class="wrap"><div class="empty card" style="margin-top:80px"><h3>No workout in progress</h3><div>Start from today's plan, repeat a previous session or build one as you go.</div><button class="btn" data-a="startSheet">${ic('play')}Start lift</button></div></div>`;
   let done=0,total=0;a.exercises.forEach(e=>e.sets.forEach(s=>{total++;if(s.done)done++}));
   return `<div class="wrap"><div class="wk-head"><div class="row"><button class="iconbtn" data-a="nav" data-r="home" aria-label="Back to dashboard">${ic('back')}</button><div class="grow"><div class="ell" style="font-family:var(--f-head);font-size:24px;font-weight:700;line-height:1.1">${esc(a.name)}</div><div class="muted" style="font-size:12px">${a.past?'Past workout · '+fmtDateShort(a.day)+' · ':''}${done} of ${total} sets done</div></div>${a.past?`<div class="clock" style="font-size:20px">${fmtDateShort(a.day)}</div>`:`<div class="clock" id="clock">${fmtClock(elapsed(a))}</div>`}</div>
    <div class="bar" style="margin-top:10px"><i style="width:${total?done/total*100:0}%"></i></div></div>
    <div class="stack" style="margin-top:6px">${a.past?`<div class="banner">Logging a past workout for ${esc(fmtDate(a.day))}. Enter the weights and reps, then tick each set you did. There is no timer.</div>`:''}${a.exercises.map((e,i)=>exCard(e,i,a.exercises.length)).join('')}
    <button class="btn ghost big" data-a="addEx">${ic('plus')}Add exercise</button>
+   ${typeof withRow==='function'?withRow('active',a.with):''}
+   ${photoField()}
    <button class="btn big" data-a="finish" style="margin-top:4px">${ic('check')}Finish workout</button></div></div>`;
 }
 function renderRestBar(){
@@ -232,15 +234,15 @@ function openFinishSheet(){
    <label class="stack" style="gap:6px;margin-top:12px"><span class="label">Session notes</span><textarea class="field" id="fnote" placeholder="Energy, sleep, anything worth remembering"></textarea></label>
    <div class="stack" style="margin-top:16px"><button class="btn big" id="fsave"${sets?'':' disabled'}>${ic('check')}Save workout</button><button class="btn dark" data-a="closeSheet">Keep training</button>
    <div id="fdisc"><button class="btn danger" style="width:100%" id="fdisc1">Discard workout</button></div></div>`);
-  S.ui.pphoto=null;photoMount(sh);
+  S.ui.pphoto=phActLoad();photoMount(sh,{act:true});
   $('#fdisc1',sh).onclick=()=>{$('#fdisc',sh).innerHTML=`<div class="inline-confirm"><span class="muted grow">Delete this unsaved workout?</span><button class="btn danger sm" id="fdisc2">Discard</button><button class="btn dark sm" id="fdisc3">Cancel</button></div>`;
-    $('#fdisc2',sh).onclick=()=>{discardActive();closeSheet();toast('Workout discarded');go('home')};$('#fdisc3',sh).onclick=()=>{$('#fdisc',sh).innerHTML='<button class="btn danger" style="width:100%" id="fdisc1">Discard workout</button>';};};
+    $('#fdisc2',sh).onclick=()=>{discardActive();phActClear();closeSheet();toast('Workout discarded');go('home')};$('#fdisc3',sh).onclick=()=>{$('#fdisc',sh).innerHTML='<button class="btn danger" style="width:100%" id="fdisc1">Discard workout</button>';};};
   $('#fsave',sh).onclick=()=>{
     const day=$('#fdate',sh).value||a.day,mins=Math.max(1,parseInt($('#fdur',sh).value)||1);
     const startedAt=day===a.day?a.startedAt:new Date(day+'T'+pad(new Date(a.startedAt).getHours())+':'+pad(new Date(a.startedAt).getMinutes())+':00').toISOString();
     const res=finishWorkout({day,durationSec:mins*60,notes:$('#fnote',sh).value.trim(),startedAt,private:$('#fpriv',sh).checked});
     if(!res){toast('Tick at least one set before saving');return}
-    closeSheet();S.ui.sid=res.w.id;S.ui.edit=false;takePending(res.w.id);
+    closeSheet();S.ui.sid=res.w.id;S.ui.edit=false;takePending(res.w.id);phActClear();
     if(res.evs.length||(typeof newMilestones==='function'&&newMilestones(res.w.id).length))openCelebrate(res);else{toast('Workout saved. Nice work.');go('history')}
   };
 }

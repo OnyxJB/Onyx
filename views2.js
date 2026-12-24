@@ -137,7 +137,7 @@ function vSession(id){
    :`<div class="row" style="gap:8px"><button class="btn ghost grow sm" data-a="editSession">${ic('edit')}Edit</button><button class="btn ghost grow sm" data-a="dupSession" data-id="${esc(w.id)}">${ic('copy')}Duplicate</button>${privBtn(w)}<button class="btn danger sm" data-a="delAsk" aria-label="Delete workout">${ic('trash')}</button></div><div id="delbox"></div>`;
   return `<div class="wrap"><div class="row" style="margin:6px 0 8px"><button class="iconbtn" data-a="backHist" aria-label="Back to history" style="margin-left:-10px">${ic('back')}</button><span class="label">Workout</span></div><div class="stack">${head}${editing?'':tiles}
   ${pbs.length&&!editing?`<div class="card gold"><div class="label" style="color:var(--champ)">Personal bests in this session</div><div class="list" style="margin-top:6px">${pbs.map(e=>`<div class="li" style="padding:9px 2px"><div class="pbmark" style="width:32px;height:32px">${ic('trophy')}</div><div class="grow"><div class="t">${esc(exInfo(e.exId).name)}</div><div class="s">${pbText(e)}</div></div><div class="r num" style="font-size:18px">${pbDelta(e)}</div></div>`).join('')}</div></div>`:''}
-  ${actions}${editing?'':photoBlock(w)}${blocks}${editing?`<button class="btn ghost" data-a="dAddEx">${ic('plus')}Add exercise</button>`:ownComments(w)}</div></div>`;
+  ${actions}${editing?'':withRow('w:'+w.id,w.with)}${editing?'':photoBlock(w)}${blocks}${editing?`<button class="btn ghost" data-a="dAddEx">${ic('plus')}Add exercise</button>`:ownComments(w)}</div></div>`;
 }
 
 /* ===== programs ===== */

@@ -69,7 +69,7 @@ function vCardioSession(w){
   return `<div class="wrap"><div class="row" style="margin:6px 0 8px"><button class="iconbtn" data-a="backHist" aria-label="Back to history" style="margin-left:-10px">${ic('back')}</button><span class="label">${(w.cardio||{}).kind==='pilates'?'Pilates':'Cardio'}</span></div><div class="stack">
   <div><div class="date label" style="color:var(--champ)">${fromDay(w.day).toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</div><h1 style="font-size:38px;margin-top:6px">${esc(w.name)}</h1>${w.notes?`<p class="muted" style="margin:8px 0 0">${esc(w.notes)}</p>`:''}</div>
   ${cardioTiles(w)}
-  ${photoBlock(w)}
+  ${withRow('w:'+w.id,w.with)}${photoBlock(w)}
   <div class="row" style="gap:8px"><button class="btn ghost grow sm" data-a="cardioEdit" data-id="${esc(w.id)}">${ic('edit')}Edit</button>${privBtn(w)}<button class="btn danger sm" data-a="delAsk" aria-label="Delete session">${ic('trash')}</button></div><div id="delbox"></div>
   ${ownComments(w)}</div></div>`;
 }
@@ -159,6 +159,7 @@ function sharePayload(w){
     exercises:(w.exercises||[]).slice(0,40).map(ex=>({name:ex.name,muscle:ex.muscle,sets:cleanSets(ex.sets).slice(0,30).map(s=>({w:s.w,r:s.r,pb:s.pb&&s.pb.length?1:0}))})).filter(e=>e.sets.length)};
   if(cardio)b.cardio=w.cardio||{};
   if(w.photo)b.ph=1;
+  if(w.with&&w.with.length)b.with=w.with.slice(0,8).map(x=>({id:x.id,name:String(x.name||'').slice(0,40)}));
   if(typeof newMilestones==='function'){const ms=newMilestones(w.id).map(a=>a.label);if(ms.length)b.ms=ms}
   return b;
 }
@@ -219,14 +220,24 @@ async function activityLoad(){
   try{
     const seen=ls.get('onyx:seenAct:'+S.uid)||null;
     const r=await api('GET','/api/activity'+(seen?'?since='+encodeURIComponent(seen):''));
-    const was=S.act.count,pc=typeof wants==='function'?wants('nComments'):true,pr=typeof wants==='function'?wants('nReactions'):true;
-    S.act={count:(pc?(r.count||0):0)+(pr?(r.rcount||0):0),items:pc?(r.items||[]):[],rx:pr?(r.reactions||[]):[],seen};
+    const was=S.act.count,pc=typeof wants==='function'?wants('nComments'):true,pr=typeof wants==='function'?wants('nReactions'):true,pt=typeof wants==='function'?wants('nTags'):true;
+    S.act={count:(pc?(r.count||0):0)+(pr?(r.rcount||0):0)+(pt?(r.tcount||0):0),items:pc?(r.items||[]):[],rx:pr?(r.reactions||[]):[],tags:pt?(r.tags||[]):[],seen};
     if(was!==S.act.count)updateBadge();
     announce();
   }catch(e){}
 }
 let annId=0,rxMark='';
+function announceTags(){
+  const key='onyx:tagseen:'+S.uid,seenT=jget(key,{}),fresh=(S.act.tags||[]).filter(t=>!seenT[t.owner+':'+t.wid]);
+  if(!fresh.length)return;
+  (S.act.tags||[]).forEach(t=>{seenT[t.owner+':'+t.wid]=1});
+  const ks=Object.keys(seenT);while(ks.length>60)delete seenT[ks.shift()];
+  try{ls.set(key,JSON.stringify(seenT))}catch(e){}
+  const x=fresh[0];
+  toast(null,{ms:7000,html:`<button class="link" style="text-align:left;display:block;width:100%" data-a="openShared" data-o="${esc(x.owner)}" data-w="${esc(x.wid)}"><div style="font-weight:700">${esc(x.name)} added you to a workout${fresh.length>1?` (and ${fresh.length-1} more)`:''}</div><div class="muted" style="font-size:12px">${esc(x.title||'Workout')}. Tap to view.</div></button>`});
+}
 function announce(){
+  announceTags();
   const fresh=S.act.items.filter(x=>x.id>annId&&(!S.act.seen||x.at>S.act.seen));
   const top=S.act.items.reduce((m,x)=>Math.max(m,x.id),annId);
   const viewing=S.route==='home'&&!S.ui.shared;
@@ -329,7 +340,7 @@ function vShared(){
    <table class="tbl" style="margin-top:8px"><thead><tr><th>Set</th><th>kg</th><th>Reps</th></tr></thead><tbody>${ex.sets.map((s,i)=>`<tr><td>${i+1}</td><td class="n">${kg(s.w)}</td><td class="n">${s.r}${s.pb?` <span class="badge-pb">PB</span>`:''}</td></tr>`).join('')}</tbody></table></div>`).join('');
   return `<div class="wrap">${back}<div class="stack">
    <div class="row" style="gap:12px;align-items:center">${avHTML(d.owner,d.name,52,true)}<div class="grow"><div class="date label" style="color:var(--champ)">${esc(d.mine?'You':d.name)} · ${esc(postTime(b,d.day))}</div><h1 style="font-size:34px;margin-top:4px">${esc(b.name||'Workout')}</h1></div></div>
-   ${b.ph?photoImg(d.owner,d.wid):''}${reactBar(d.owner,d.wid,d.reactions)}${tiles}${pbs}${blocks}
+   ${b.ph?photoImg(d.owner,d.wid):''}${(b.with||[]).length?`<div class="muted" style="font-size:14px">Trained with <b style="color:var(--text)">${esc(withText(b.with))}</b></div>`:''}${reactBar(d.owner,d.wid,d.reactions)}${!d.mine&&!cardio&&(b.exercises||[]).length?`<button class="btn big" data-a="tryWorkout">${ic('copy')}Try this workout</button>`:''}${tiles}${pbs}${blocks}
    <div class="card"><div class="sec-h" style="margin:0 0 8px"><h2 style="font-size:22px">Comments</h2></div><div id="cmwrap">${commentsHTML(d.owner,d.wid)}</div></div></div></div>`;
 }
 function afterRender(){

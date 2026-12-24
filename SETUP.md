@@ -58,7 +58,7 @@ Tell me what to change. I make the change and upload it to GitHub, and GitHub Pa
 
 ## What was and was not tested
 
-The database rules were tested on a real Postgres engine: 205 checks covering privacy between people, crew rules, history and what the public key can reach. The app was tested in a real browser against a local stand-in for Supabase built from its documentation: 131 checks covering sign-up, invite links, live updates, past workouts, cardio, pilates, session photos, session sharing, comments, reactions, profile pictures, the four-tab layout, the leaderboards, challenges, hall of fame, crew admin tools, milestones and recap, privacy, a second device, expired sign-ins, saving offline, removals, sign-out and opening with no signal.
+The database rules were tested on a real Postgres engine: 209 checks covering privacy between people, crew rules, history and what the public key can reach. The app was tested in a real browser against a local stand-in for Supabase built from its documentation: 141 checks covering sign-up, invite links, live updates, past workouts, cardio, pilates, session photos, session sharing, comments, reactions, profile pictures, the four-tab layout, the leaderboards, challenges, hall of fame, crew admin tools, milestones and recap, privacy, a second device, expired sign-ins, saving offline, removals, sign-out and opening with no signal.
 
 It has **not** been tested against a real Supabase project, because this workspace cannot reach one. The first run on the real thing may need a small fix. If anything looks wrong, tell me exactly what you see (a screenshot helps) and I will fix it.
 
@@ -68,6 +68,7 @@ It has **not** been tested against a real Supabase project, because this workspa
 - `config.js` holds the Supabase URL and public key.
 - `leaderboard.js` holds the weekly, monthly and all-time boards.
 - `photos.js` holds session photos (a gym selfie or picture on a session).
+- `train.js` holds Train with (tagging crew mates on a workout) and Try this workout (copying a crew session).
 - `phase3.js` holds crew admin tools, challenges, the hall of fame, milestones, the weekly recap, member profiles and notification choices.
 - `extra.js` holds past-workout logging, cardio sessions, session sharing, the crew Sessions feed and comments.
 - `supabase/schema.sql` is the whole database (safe to paste and run again whenever it changes): private tables in a schema called `onyx`, and public functions that check who is calling.

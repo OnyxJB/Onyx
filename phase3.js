@@ -1,7 +1,7 @@
 /* ===== phase 3: crew admin, challenges, hall of fame, milestones, weekly recap, member profiles, notification choices ===== */
 const jget=(k,d)=>{try{const v=ls.get(k);return v?JSON.parse(v):d}catch(e){return d}};
 const NOTIFY=[['nComments','Comments','Someone comments on one of your sessions'],['nReactions','Reactions','Someone reacts to one of your sessions'],
-  ['nChallenges','Challenges','A new challenge starts or one finishes'],['nRecap','Weekly recap','The Sunday recap card on Home']];
+  ['nChallenges','Challenges','A new challenge starts or one finishes'],['nRecap','Weekly recap','The Sunday recap card on Home'],['nTags','Train with tags','A crew mate adds you to their workout']];
 const wants=k=>settings()[k]!==false;
 
 /* ---------- pictures ---------- */

@@ -465,6 +465,17 @@ module.exports = async function run() {
   r = await rpc(db, alice, 'my_activity');
   ok(Array.isArray(r.body.reactions) && typeof r.body.rcount === 'number', 'activity carries reactions');
 
+  section('train with tags');
+  await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_tag', day: todayD, body: { name: 'Leg day', type: 'strength', exercises: [], with: [{ id: bob, name: 'Bob' }, { id: erin, name: 'Erin' }] } }] });
+  r = await rpc(db, bob, 'my_activity');
+  ok(r.body.tcount >= 1 && r.body.tags.some((t) => t.wid === 'w_tag' && t.name === 'Alice' && t.title === 'Leg day'), 'a tagged crew mate is told', r.body);
+  r = await rpc(db, erin, 'my_activity');
+  ok(!(r.body.tags || []).some((t) => t.wid === 'w_tag'), 'a stranger tagged by id is not told, they share no crew');
+  r = await rpc(db, alice, 'my_activity');
+  ok(!(r.body.tags || []).some((t) => t.wid === 'w_tag'), 'the owner is not told about their own tags');
+  r = await rpc(db, bob, 'my_activity', { p_since: '2999-01-01T00:00:00Z' });
+  ok(r.body.tcount === 0, 'tags respect the since marker');
+
   section('session photos');
   const pimg = 'data:image/jpeg;base64,' + 'C'.repeat(500);
   await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_ph', day: todayD, body: { name: 'Selfie day', type: 'strength', exercises: [], ph: 1 } }] });

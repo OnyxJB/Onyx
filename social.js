@@ -9,7 +9,7 @@ function hubBar(r){
   if(WK_ROUTES.includes(r)){
     const a=S.meta.active;
     return seg([['history','History'],['programs','Routines'],['library','Exercises']])+
-      `<div class="wrap" style="padding:0"><button class="btn big" data-a="${a?'resume':'startSheet'}" style="margin:10px 0 0">${ic('play')}${a?'Resume workout':'Start workout'}</button></div>`;
+      `<div class="wrap" style="padding:0"><button class="btn big" data-a="${a?'resume':'startSheet'}" style="margin:10px 0 0">${ic('play')}${a?'Resume workout':'Start lift'}</button></div>`;
   }
   if(PR_ROUTES.includes(r))return seg([['profile','Overview'],['progress','Progress'],['account','Settings']]);
   return '';
@@ -98,6 +98,7 @@ function postHTML(it){
    ${b.ph?photoImg(it.owner,it.wid):''}
    <div class="pt">${cardio?'Logged ':'Completed '}${esc(b.name||'a workout')}</div>
    <div class="muted pm">${esc(meta)}</div>
+   ${(b.with||[]).length?`<div class="muted" style="font-size:13px;margin-top:4px">${ic('crew')}with ${esc(withText(b.with))}</div>`:''}
    ${top?`<div class="hls">${top}</div>`:''}
    ${pbs||ms?`<div class="row wrap" style="gap:6px;margin-top:10px">${pbs}${ms}</div>`:''}
    ${reactBar(it.owner,it.wid,it.reactions)}
@@ -117,7 +118,7 @@ function startCard(){
   const a=S.meta.active,plan=todayPlan();
   if(a)return `<div class="card gold"><div class="label">In progress</div><h3 style="margin:6px 0 12px">${esc(a.name)}</h3><button class="btn big" data-a="resume">${ic('play')}Resume workout</button></div>`;
   const next=plan&&plan.day&&!plan.doneToday.length?plan:null;
-  return `<div class="stack" style="gap:10px"><button class="btn big" data-a="${next?'startDay':'startSheet'}"${next?` data-p="${esc(plan.program.id)}" data-d="${esc(plan.day.id)}"`:''}>${ic('play')}${next?'Start '+esc(plan.day.name):'Start workout'}</button>
+  return `<div class="stack" style="gap:10px"><button class="btn big" data-a="startSheet">${ic('play')}Start lift</button>
    <div class="row" style="gap:8px"><button class="btn dark grow sm" data-a="pastSheet">${ic('plus')}Past workout</button><button class="btn dark grow sm" data-a="cardioSheet">${ic('plus')}Cardio</button><button class="btn dark grow sm" data-a="pilatesSheet">${ic('plus')}Pilates</button></div></div>`;
 }
 function feedBody(){

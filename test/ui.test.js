@@ -236,7 +236,7 @@ const SHOTS = process.env.SHOTS || '';
     await B.evaluate(() => { location.hash = '#history'; });
     await B.waitForSelector('.seg');
     const hub = await B.textContent('#view');
-    ok(/History/.test(hub) && /Routines/.test(hub) && /Exercises/.test(hub) && /Start workout/.test(hub), 'Workouts hub has History, Routines, Exercises and Start workout');
+    ok(/History/.test(hub) && /Routines/.test(hub) && /Exercises/.test(hub) && /Start lift/.test(hub), "Workouts hub has History, Routines, Exercises and Start lift");
     // private workouts never reach the feed
     await A.evaluate(() => { location.hash = '#home'; render(); });
     await A.locator('[data-a=cardioSheet]:visible').first().click();
@@ -355,6 +355,45 @@ const SHOTS = process.env.SHOTS || '';
     f = await rpc(shim.db, uidB, 'get_photo', { p_owner: uidA, p_wid: pil.id });
     ok(f.status === 200, 'the photo is stored for the crew');
     await A.evaluate((id) => { remove('workouts', id); S.ui.sid = null; location.hash = '#history'; render(); }, pil.id);
+
+    // start lift label, mid-workout photo, train with, and try this workout
+    await A.evaluate(() => { location.hash = '#home'; render(); });
+    ok(/Start lift/.test(await A.textContent('#view')) && !/Start (push|pull|leg|arm|chest|back|shoulder)/i.test(await A.textContent('#view')), 'the main button just says Start lift');
+    await A.evaluate(() => {
+      const id = Object.keys(BUILTIN)[0], e = BUILTIN[id];
+      startWorkout({ name: 'Mate session', copy: [{ exId: id, name: e.name, muscle: e.muscle, equipment: e.equipment, sets: [{ w: 60, r: 8 }, { w: 60, r: 8 }] }] });
+    });
+    await A.waitForSelector('#phbox', { timeout: 8000 });
+    await A.setInputFiles('#phfile', { name: 'mid.png', mimeType: 'image/png', buffer: png1 });
+    await A.waitForSelector('#phbox img', { timeout: 8000 });
+    ok(await A.evaluate(() => !!localStorage.getItem('onyx:phact:' + S.uid)), 'a photo can be added in the middle of a workout and is kept');
+    await A.evaluate(() => { render(); });
+    await A.waitForSelector('#phbox img', { timeout: 8000 });
+    ok(true, 'the mid-workout photo survives a redraw');
+    await A.click('[data-a=withSheet]');
+    await A.waitForSelector(`input[data-wid="${uidB}"]`, { timeout: 15000 });
+    await A.check(`input[data-wid="${uidB}"]`); await A.click('#wsave'); await A.waitForTimeout(300);
+    ok(/Trained with/.test(await A.textContent('#view')), 'a crew mate can be tagged in the live workout');
+    await A.evaluate(() => { const a = S.meta.active; a.exercises[0].sets.forEach((x) => { x.done = true; x.ts = new Date().toISOString(); }); saveActive(false); render(); });
+    await A.click('[data-a=finish]'); await A.waitForSelector('#fsave');
+    ok(await A.locator('.sheet #phbox img').count() === 1, 'the mid-workout photo is waiting in the finish sheet');
+    await A.click('#fsave'); await A.waitForTimeout(800);
+    const mate = await A.evaluate(() => D().sessions.find((w) => w.name === 'Mate session'));
+    ok(mate && mate.photo === true && mate.with && mate.with.length === 1 && mate.with[0].id === uidB, 'the saved session has the photo and the tag', mate);
+    ok(await A.evaluate(() => !localStorage.getItem('onyx:phact:' + S.uid)), 'the stored mid-workout photo is cleared after saving');
+    await B.waitForTimeout(500);
+    await B.waitForFunction(async ([w]) => { try { const r = await api('GET', '/api/activity'); return (r.tags || []).some((t) => t.wid === w); } catch (e) { return false; } }, [mate.id], { timeout: 30000 });
+    await B.evaluate(() => activityLoad());
+    await B.waitForSelector('.toast', { timeout: 8000 });
+    ok(/added you to a workout/.test(await B.textContent('#toasts')), 'the tagged crew mate gets a note');
+    await B.evaluate(([o, w]) => { go('home'); EXTRA_A.openShared({ dataset: { o, w } }); }, [uidA, mate.id]);
+    await B.waitForSelector('[data-a=tryWorkout]', { timeout: 20000 });
+    ok(/Trained with/.test(await B.textContent('#view')), 'the shared session shows who trained together');
+    await B.click('[data-a=tryWorkout]'); await B.waitForSelector('.wk-head', { timeout: 8000 });
+    const copied = await B.evaluate(() => S.meta.active && { n: S.meta.active.name, sets: S.meta.active.exercises.map((e) => e.sets.map((s) => s.w + 'x' + s.r)) });
+    ok(copied && copied.n === 'Mate session' && copied.sets.length === 1 && copied.sets[0].join() === '60x8,60x8', 'Try this workout starts an editable copy', copied);
+    await B.evaluate(() => { discardActive(); go('home'); });
+    await A.evaluate((id) => { remove('workouts', id); S.ui.sid = null; location.hash = '#history'; render(); }, mate.id);
 
     // turning sharing off clears it
     await A.evaluate(() => { location.hash = '#account'; render(); }); await A.waitForSelector('[data-a=shareSet]');

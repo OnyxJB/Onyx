@@ -602,7 +602,7 @@ end $$;
 -- New comments from other people on your shared sessions since a time (for the badge and the list).
 create or replace function public.my_activity(p_since timestamptz default null) returns jsonb
 language plpgsql stable security definer set search_path = onyx, pg_temp as $$
-declare u uuid := onyx._uid(); n bigint; items jsonb; rn bigint; ritems jsonb;
+declare u uuid := onyx._uid(); n bigint; items jsonb; rn bigint; ritems jsonb; tn bigint; titems jsonb;
 begin
   select count(*) into n from onyx.comments c
    where c.owner_id = u and c.author_id <> u and (p_since is null or c.created_at > p_since);
@@ -623,7 +623,20 @@ begin
           from onyx.reactions r join onyx.shared s on s.owner_id = r.owner_id and s.wid = r.wid
          where r.owner_id = u and r.user_id <> u
          order by r.created_at desc limit 20) x;
-  return jsonb_build_object('count', n, 'items', items, 'rcount', rn, 'reactions', ritems);
+  -- sessions where a crew mate tagged me as someone they trained with
+  select count(*) into tn from onyx.shared s
+   where s.owner_id <> u and onyx._shares_crew(u, s.owner_id)
+     and s.body -> 'with' @> jsonb_build_array(jsonb_build_object('id', u::text))
+     and (p_since is null or s.updated_at > p_since);
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'owner', x.owner_id, 'wid', x.wid, 'name', onyx._name_of(x.owner_id), 'title', x.title,
+           'at', to_char(x.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')) order by x.updated_at desc), '[]'::jsonb) into titems
+  from (select s.owner_id, s.wid, s.updated_at, s.body ->> 'name' as title
+          from onyx.shared s
+         where s.owner_id <> u and onyx._shares_crew(u, s.owner_id)
+           and s.body -> 'with' @> jsonb_build_array(jsonb_build_object('id', u::text))
+         order by s.updated_at desc limit 20) x;
+  return jsonb_build_object('count', n, 'items', items, 'rcount', rn, 'reactions', ritems, 'tcount', tn, 'tags', titems);
 end $$;
 
 create table if not exists onyx.reactions (

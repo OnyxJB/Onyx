@@ -37,9 +37,15 @@ function photoField(){
   if(S.mode!=='cloud')return '';
   return `<div class="stack" style="gap:8px;margin-top:12px"><span class="label">Photo (optional)</span><div id="phbox"></div></div>`;
 }
-function photoMount(sh){
+const phActK=()=>'onyx:phact:'+S.uid;
+function phActLoad(){return ls.get(phActK())||null}
+function phActSave(){if(S.ui.pphoto)ls.set(phActK(),S.ui.pphoto);else ls.del(phActK())}
+function phActClear(){ls.del(phActK());S.ui.pphoto=null}
+function photoMount(sh,opt){
   const box=sh&&$('#phbox',sh);if(!box)return;
+  const keep=opt&&opt.act;
   const paint=()=>{
+    if(keep)phActSave();
     box.innerHTML=S.ui.pphoto
       ?`<div class="row" style="gap:12px;align-items:center"><img alt="Your photo" src="${esc(S.ui.pphoto)}" style="width:84px;height:84px;object-fit:cover;border-radius:12px;border:1px solid var(--line-gold)"><div class="stack" style="gap:6px"><span class="muted" style="font-size:12.5px">Shared with your crew on this session.</span><button class="link" id="phclr" style="text-align:left">Remove photo</button></div></div>`
       :`<label class="phadd" style="cursor:pointer">${ic('plus')}Add a gym selfie or photo<input type="file" id="phfile" accept="image/*" hidden></label>`;
@@ -108,6 +114,9 @@ function photoBlock(w){
   return `<label class="card phadd" style="cursor:pointer">${ic('plus')}Add a photo<input type="file" accept="image/*" hidden data-phw="${esc(w.id)}"></label>`;
 }
 function photoBind(){
+  if(S.route==='workout'&&S.meta.active&&!document.querySelector('.sheet')){
+    const bx=$('#phbox');if(bx&&!bx.dataset.m){bx.dataset.m='1';if(!S.ui.pphoto)S.ui.pphoto=phActLoad();photoMount(document,{act:true})}
+  }
   $$('input[data-phw]').forEach(i=>{
     if(i.onchange)return;
     i.onchange=async e=>{
