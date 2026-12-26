@@ -43,7 +43,7 @@ Nothing private goes in this repository. It holds the app's code and the public 
 
 ## Phone alerts (optional)
 
-Phone alerts buzz a phone when someone comments, reacts or tags you, even with ONYX closed. They need a one-time setup in Supabase: deploy the `push` edge function (code in `supabase/functions/push/index.ts`), add four secrets (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `PUSH_SECRET`, `VAPID_SUBJECT`), turn off JWT verification for that function, then run `select onyx.push_setup('<function url>', '<PUSH_SECRET>');` once. Each person then turns alerts on under Account, Notifications. On iPhone ONYX must be added to the Home Screen first. Never put the private key in the repository.
+Phone alerts buzz a phone when someone comments, reacts, tags you or logs a session, even with ONYX closed. They need a one-time setup in Supabase: deploy the `push` edge function (code in `supabase/functions/push/index.ts`), add four secrets (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `PUSH_SECRET`, `VAPID_SUBJECT`), turn off JWT verification for that function, then run `select onyx.push_setup('<function url>', '<PUSH_SECRET>');` once. Each person then turns alerts on under Account, Notifications. On iPhone ONYX must be added to the Home Screen first. Never put the private key in the repository.
 
 ## How updates work
 
