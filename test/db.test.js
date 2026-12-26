@@ -476,6 +476,42 @@ module.exports = async function run() {
   r = await rpc(db, bob, 'my_activity', { p_since: '2999-01-01T00:00:00Z' });
   ok(r.body.tcount === 0, 'tags respect the since marker');
 
+  section('phone alerts');
+  await db.exec(`create schema if not exists net;
+    create table if not exists net.calls (id serial, url text, body jsonb, headers jsonb);
+    create or replace function net.http_post(url text, body jsonb default '{}', headers jsonb default '{}') returns bigint
+    language sql as $f$ insert into net.calls (url, body, headers) values (url, body, headers) returning id $f$;`);
+  const calls = async () => (await db.query('select body, headers from net.calls order by id')).rows;
+  r = await rpc(db, alice, 'save_push', { p_endpoint: 'http://insecure.example/x', p_p256dh: 'P'.repeat(30), p_auth: 'A'.repeat(12), p_kinds: '{c}' });
+  ok(r.status === 400, 'an insecure push address is refused');
+  r = await rpc(db, alice, 'save_push', { p_endpoint: 'https://push.example/alice-phone-endpoint', p_p256dh: 'P'.repeat(30), p_auth: 'A'.repeat(12), p_kinds: '{c,r,t}' });
+  ok(r.status === 200, 'a phone can be registered', r);
+  await rpc(db, bob, 'add_comment', { p_owner: alice, p_wid: 'w_tag', p_text: 'Nice one' });
+  ok((await calls()).length === 0, 'nothing is sent until the edge function is connected');
+  await db.exec(`select onyx.push_setup('https://example.test/functions/v1/push', 'sekret')`);
+  await rpc(db, bob, 'add_comment', { p_owner: alice, p_wid: 'w_tag', p_text: 'Beast' });
+  let cs = await calls();
+  ok(cs.length === 1 && /Bob commented/.test(cs[0].body.title) && cs[0].body.body === 'Beast' && cs[0].body.subs[0].endpoint.includes('alice-phone') && cs[0].headers['x-push-secret'] === 'sekret', 'a comment alerts the owner', cs);
+  await rpc(db, alice, 'add_comment', { p_owner: alice, p_wid: 'w_tag', p_text: 'Thanks' });
+  ok((await calls()).length === 1, 'you are not alerted about your own comment');
+  await rpc(db, bob, 'react', { p_owner: alice, p_wid: 'w_tag', p_kind: 'fire' });
+  cs = await calls();
+  ok(cs.length === 2 && /reacted/.test(cs[1].body.title), 'a reaction alerts the owner');
+  await rpc(db, alice, 'save_push', { p_endpoint: 'https://push.example/alice-phone-endpoint', p_p256dh: 'P'.repeat(30), p_auth: 'A'.repeat(12), p_kinds: '{c}' });
+  await rpc(db, bob, 'react', { p_owner: alice, p_wid: 'w_tag', p_kind: 'strong' });
+  ok((await calls()).length === 2, 'alert choices are respected');
+  await rpc(db, alice, 'save_push', { p_endpoint: 'https://push.example/alice-phone-endpoint', p_p256dh: 'P'.repeat(30), p_auth: 'A'.repeat(12), p_kinds: '{t}' });
+  await rpc(db, bob, 'share_sessions', { p: [{ wid: 'w_btag', day: todayD, body: { name: 'Pull day', type: 'strength', exercises: [], with: [{ id: alice, name: 'Alice' }] } }] });
+  cs = await calls();
+  ok(cs.length === 3 && /added you/.test(cs[2].body.title) && cs[2].body.body === 'Pull day', 'a tag alerts the tagged crew mate', cs[2]);
+  await rpc(db, bob, 'share_sessions', { p: [{ wid: 'w_btag', day: todayD, body: { name: 'Pull day', type: 'strength', exercises: [], with: [{ id: alice, name: 'Alice' }], notes: 'x' } }] });
+  ok((await calls()).length === 3, 'editing a session does not alert the same person twice');
+  r = await rpc(db, alice, 'push_prune', { p_endpoints: '{https://push.example/alice-phone-endpoint}' });
+  ok(r.status !== 200, 'a signed-in person cannot call the prune function');
+  r = await rpc(db, alice, 'delete_push', { p_endpoint: 'https://push.example/alice-phone-endpoint' });
+  await rpc(db, bob, 'share_sessions', { p: [{ wid: 'w_btag2', day: todayD, body: { name: 'Again', type: 'strength', exercises: [], with: [{ id: alice, name: 'Alice' }] } }] });
+  ok((await calls()).length === 3, 'a removed phone stops getting alerts');
+
   section('session photos');
   const pimg = 'data:image/jpeg;base64,' + 'C'.repeat(500);
   await rpc(db, alice, 'share_sessions', { p: [{ wid: 'w_ph', day: todayD, body: { name: 'Selfie day', type: 'strength', exercises: [], ph: 1 } }] });
@@ -534,7 +570,7 @@ module.exports = async function run() {
       from pg_proc p where p.pronamespace = 'public'::regnamespace order by 1`)).rows;
   const anonOk = pub.filter((x) => x.anon_ok).map((x) => x.proname);
   ok(anonOk.join() === 'invite_info', 'the only function open to signed-out visitors is invite_info', anonOk);
-  ok(pub.every((x) => x.auth_ok), 'every public function is open to signed-in users', pub);
+  ok(pub.filter((x) => x.proname !== 'push_prune').every((x) => x.auth_ok) && pub.find((x) => x.proname === 'push_prune').auth_ok === false, 'every public function is open to signed-in users, except the service-only prune', pub);
   const tabs = (await db.query(`select count(*)::int n from information_schema.tables where table_schema = 'public'`)).rows[0].n;
   ok(tabs === 0, 'no tables in the public schema');
   const rls = (await db.query(`select count(*)::int n from pg_tables where schemaname = 'onyx' and not rowsecurity`)).rows[0].n;

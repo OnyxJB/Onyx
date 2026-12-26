@@ -348,6 +348,7 @@ function afterRender(){
   if(typeof lbAfter==='function')lbAfter();
   if(typeof p3After==='function')p3After();
   if(typeof photoBind==='function')photoBind();
+  if(typeof pushAfter==='function')pushAfter();
   if(S.route==='home'&&!S.ui.shared){
     if(S.feed.id!==S.crewId||S.feed.state==='idle')feedLoad();
     activityLoad();

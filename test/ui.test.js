@@ -395,6 +395,10 @@ const SHOTS = process.env.SHOTS || '';
     await B.evaluate(() => { discardActive(); go('home'); });
     await A.evaluate((id) => { remove('workouts', id); S.ui.sid = null; location.hash = '#history'; render(); }, mate.id);
 
+    await A.evaluate(() => { location.hash = '#account'; render(); }); await A.waitForSelector('[data-a=notifySet]');
+    const acct = await A.textContent('#view');
+    ok(/Phone alerts/.test(acct) && /Train with tags/.test(acct), 'the notifications card offers phone alerts and tag alerts');
+    ok(await A.locator('[data-a=pushOn]').count() === 1 || /blocked|cannot send/.test(acct), 'phone alerts offer a turn on button, or explain why not');
     // turning sharing off clears it
     await A.evaluate(() => { location.hash = '#account'; render(); }); await A.waitForSelector('[data-a=shareSet]');
     await A.click('[data-a=shareSet][data-v="0"]'); await A.waitForTimeout(800);

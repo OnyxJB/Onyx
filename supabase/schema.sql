@@ -1031,6 +1031,133 @@ begin
   return jsonb_build_object('avatars', out);
 end $$;
 
+
+-- ---------------------------------------------------------------- phone alerts (web push)
+-- pg_net lets the database call the "push" edge function. If it is missing, alerts just stay off.
+do $$ begin create extension if not exists pg_net; exception when others then null; end $$;
+
+create table if not exists onyx.push_subs (
+  endpoint   text primary key check (char_length(endpoint) between 20 and 1200),
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  p256dh     text not null check (char_length(p256dh) between 20 and 200),
+  auth       text not null check (char_length(auth) between 8 and 100),
+  kinds      text[] not null default array['c','r','t'],
+  created_at timestamptz not null default now()
+);
+create index if not exists push_subs_user on onyx.push_subs (user_id);
+alter table onyx.push_subs enable row level security;
+
+create table if not exists onyx.push_cfg (
+  id     int primary key default 1 check (id = 1),
+  url    text,
+  secret text
+);
+alter table onyx.push_cfg enable row level security;
+
+-- Run once by you in the SQL Editor to connect the edge function (never callable from the app).
+create or replace function onyx.push_setup(p_url text, p_secret text) returns text
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+begin
+  insert into onyx.push_cfg (id, url, secret) values (1, p_url, p_secret)
+  on conflict (id) do update set url = excluded.url, secret = excluded.secret;
+  return 'Phone alerts are connected.';
+end $$;
+
+create or replace function public.save_push(p_endpoint text, p_p256dh text, p_auth text, p_kinds text[]) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); k text[];
+begin
+  if p_endpoint is null or p_endpoint !~ '^https://' or p_p256dh is null or p_auth is null then
+    raise exception 'bad_body' using errcode = 'PT400';
+  end if;
+  select coalesce(array_agg(distinct x), '{}') into k from unnest(coalesce(p_kinds, '{}')) x where x in ('c', 'r', 't');
+  insert into onyx.push_subs (endpoint, user_id, p256dh, auth, kinds)
+  values (p_endpoint, u, p_p256dh, p_auth, k)
+  on conflict (endpoint) do update set user_id = u, p256dh = excluded.p256dh, auth = excluded.auth, kinds = excluded.kinds;
+  return jsonb_build_object('ok', true);
+exception when check_violation then
+  raise exception 'bad_body' using errcode = 'PT400';
+end $$;
+
+create or replace function public.delete_push(p_endpoint text) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid();
+begin
+  delete from onyx.push_subs where endpoint = p_endpoint and user_id = u;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- Used only by the edge function (service role) to forget dead phones.
+create or replace function public.push_prune(p_endpoints text[]) returns void
+language sql security definer set search_path = onyx, pg_temp as $$
+  delete from onyx.push_subs where endpoint = any (p_endpoints)
+$$;
+
+create or replace function onyx._push(p_users uuid[], p_kind text, p_title text, p_body text, p_tag text) returns void
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare cfg onyx.push_cfg; subs jsonb;
+begin
+  select * into cfg from onyx.push_cfg where id = 1;
+  if not found or cfg.url is null then return; end if;
+  select jsonb_agg(jsonb_build_object('endpoint', endpoint, 'p256dh', p256dh, 'auth', auth)) into subs
+    from onyx.push_subs where user_id = any (p_users) and p_kind = any (kinds);
+  if subs is null then return; end if;
+  begin
+    execute 'select net.http_post(url := $1, body := $2, headers := $3)'
+      using cfg.url,
+            jsonb_build_object('subs', subs, 'title', left(p_title, 80), 'body', left(coalesce(p_body, ''), 140), 'tag', p_tag),
+            jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', cfg.secret);
+  exception when others then null;
+  end;
+end $$;
+
+create or replace function onyx._push_comment() returns trigger
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+begin
+  if new.author_id <> new.owner_id then
+    perform onyx._push(array[new.owner_id], 'c', onyx._name_of(new.author_id) || ' commented on your session', new.body, 'c-' || new.wid);
+  end if;
+  return new;
+exception when others then return new;
+end $$;
+drop trigger if exists push_comment on onyx.comments;
+create trigger push_comment after insert on onyx.comments for each row execute function onyx._push_comment();
+
+create or replace function onyx._push_reaction() returns trigger
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+begin
+  if new.user_id <> new.owner_id then
+    perform onyx._push(array[new.owner_id], 'r', onyx._name_of(new.user_id) || ' reacted to your session',
+      case new.kind when 'fire' then 'Fire' when 'beast' then 'Beast mode' when 'strong' then 'Strong' when 'respect' then 'Respect' else 'PB' end, 'r-' || new.wid);
+  end if;
+  return new;
+exception when others then return new;
+end $$;
+drop trigger if exists push_reaction on onyx.reactions;
+create trigger push_reaction after insert on onyx.reactions for each row execute function onyx._push_reaction();
+
+create or replace function onyx._push_tag() returns trigger
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare ids uuid[]; old_ids uuid[] := '{}';
+begin
+  if jsonb_typeof(new.body -> 'with') is distinct from 'array' then return new; end if;
+  select coalesce(array_agg((x ->> 'id')::uuid), '{}') into ids
+    from jsonb_array_elements(new.body -> 'with') x where (x ->> 'id') ~* '^[0-9a-f-]{36}$';
+  if tg_op = 'UPDATE' and jsonb_typeof(old.body -> 'with') = 'array' then
+    select coalesce(array_agg((x ->> 'id')::uuid), '{}') into old_ids
+      from jsonb_array_elements(old.body -> 'with') x where (x ->> 'id') ~* '^[0-9a-f-]{36}$';
+  end if;
+  select coalesce(array_agg(i), '{}') into ids from unnest(ids) i
+   where i <> new.owner_id and not (i = any (old_ids)) and onyx._shares_crew(new.owner_id, i);
+  if array_length(ids, 1) > 0 then
+    perform onyx._push(ids, 't', onyx._name_of(new.owner_id) || ' added you to a workout', coalesce(new.body ->> 'name', 'Workout'), 't-' || new.wid);
+  end if;
+  return new;
+exception when others then return new;
+end $$;
+drop trigger if exists push_tag on onyx.shared;
+create trigger push_tag after insert or update on onyx.shared for each row execute function onyx._push_tag();
+
 -- ---------------------------------------------------------------- who may call what
 
 do $$
@@ -1045,7 +1172,7 @@ begin
                                 'delete_comment', 'my_activity', 'react', 'set_avatar', 'crew_avatars', 'crew_community',
                                 'crew_settings', 'regen_code', 'set_announcement', 'set_crew_image', 'crew_image', 'crew_requests',
                                 'decide_request', 'create_challenge', 'delete_challenge', 'crew_challenges', 'crew_hof',
-                                'set_photo', 'delete_photo', 'get_photo')
+                                'set_photo', 'delete_photo', 'get_photo', 'save_push', 'delete_push')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname = 'invite_info' then
@@ -1054,6 +1181,14 @@ begin
       execute format('grant execute on function %s to authenticated', f.sig);
     end if;
   end loop;
+end $$;
+
+-- only the edge function (service role) may prune dead phones
+revoke all on function public.push_prune(text[]) from public, anon, authenticated;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function public.push_prune(text[]) to service_role;
+  end if;
 end $$;
 
 revoke all on all functions in schema onyx from public, anon, authenticated;

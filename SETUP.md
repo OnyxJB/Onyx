@@ -41,6 +41,10 @@ Nothing private goes in this repository. It holds the app's code and the public 
 3. Send the link to friends. They open it, create an account, and land on the leaderboard.
 4. To put it on the home screen: in Chrome press the menu (three dots) and choose **Add to Home screen** or **Install app**. On an iPhone use Safari's Share button, then **Add to Home Screen**.
 
+## Phone alerts (optional)
+
+Phone alerts buzz a phone when someone comments, reacts or tags you, even with ONYX closed. They need a one-time setup in Supabase: deploy the `push` edge function (code in `supabase/functions/push/index.ts`), add four secrets (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `PUSH_SECRET`, `VAPID_SUBJECT`), turn off JWT verification for that function, then run `select onyx.push_setup('<function url>', '<PUSH_SECRET>');` once. Each person then turns alerts on under Account, Notifications. On iPhone ONYX must be added to the Home Screen first. Never put the private key in the repository.
+
 ## How updates work
 
 Tell me what to change. I make the change and upload it to GitHub, and GitHub Pages publishes it within a minute or two. People get it the next time they open the app. If they still see the old version, close the app and open it again.
@@ -58,7 +62,7 @@ Tell me what to change. I make the change and upload it to GitHub, and GitHub Pa
 
 ## What was and was not tested
 
-The database rules were tested on a real Postgres engine: 209 checks covering privacy between people, crew rules, history and what the public key can reach. The app was tested in a real browser against a local stand-in for Supabase built from its documentation: 141 checks covering sign-up, invite links, live updates, past workouts, cardio, pilates, session photos, session sharing, comments, reactions, profile pictures, the four-tab layout, the leaderboards, challenges, hall of fame, crew admin tools, milestones and recap, privacy, a second device, expired sign-ins, saving offline, removals, sign-out and opening with no signal.
+The database rules were tested on a real Postgres engine: 220 checks covering privacy between people, crew rules, history and what the public key can reach. The app was tested in a real browser against a local stand-in for Supabase built from its documentation: 143 checks covering sign-up, invite links, live updates, past workouts, cardio, pilates, session photos, session sharing, comments, reactions, profile pictures, the four-tab layout, the leaderboards, challenges, hall of fame, crew admin tools, milestones and recap, privacy, a second device, expired sign-ins, saving offline, removals, sign-out and opening with no signal.
 
 It has **not** been tested against a real Supabase project, because this workspace cannot reach one. The first run on the real thing may need a small fix. If anything looks wrong, tell me exactly what you see (a screenshot helps) and I will fix it.
 
@@ -68,6 +72,7 @@ It has **not** been tested against a real Supabase project, because this workspa
 - `config.js` holds the Supabase URL and public key.
 - `leaderboard.js` holds the weekly, monthly and all-time boards.
 - `photos.js` holds session photos (a gym selfie or picture on a session).
+- `push.js` holds phone alerts on the phone side; `supabase/functions/push/index.ts` is the edge function that sends them.
 - `train.js` holds Train with (tagging crew mates on a workout) and Try this workout (copying a crew session).
 - `phase3.js` holds crew admin tools, challenges, the hall of fame, milestones, the weekly recap, member profiles and notification choices.
 - `extra.js` holds past-workout logging, cardio sessions, session sharing, the crew Sessions feed and comments.

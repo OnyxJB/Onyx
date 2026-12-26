@@ -68,6 +68,7 @@ const AUTH_A={
  authMode(el){keepDraft();S.authMode=el.dataset.m;renderAuth()},
  async logout(){
   if(Store.failed.size||Store.queue.length){toast('Some changes are still syncing. Wait a moment and try again.');return}
+  try{if(typeof pushForget==='function')await pushForget()}catch(e){}
   try{await api('POST','/api/logout')}catch(e){}
   ls.del('onyx:lastuser');location.assign(appPath());
  }

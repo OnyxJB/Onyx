@@ -287,7 +287,7 @@ function openMemberProfile(id){
 
 /* ---------- notification choices ---------- */
 function notifyCard(){
-  return `<div class="card"><h3 style="margin-bottom:6px">Notifications</h3><div class="muted" style="font-size:13px;margin-bottom:12px">Choose what ONYX tells you about when you open the app.</div>
+  return `<div class="card"><h3 style="margin-bottom:6px">Notifications</h3><div class="muted" style="font-size:13px;margin-bottom:12px">Choose what ONYX tells you about.</div>${typeof pushRow==='function'?pushRow():''}
    <div class="list">${NOTIFY.map(([k,l,s])=>`<div class="li" style="padding:10px 2px"><div class="grow"><div class="t">${l}</div><div class="s">${s}</div></div><div class="row" style="gap:6px"><button class="pill" data-a="notifySet" data-k="${k}" data-v="1" aria-pressed="${wants(k)}">On</button><button class="pill" data-a="notifySet" data-k="${k}" data-v="0" aria-pressed="${!wants(k)}">Off</button></div></div>`).join('')}</div></div>`;
 }
 
@@ -355,5 +355,5 @@ Object.assign(EXTRA_A,{
   },
   recapOpen(el){openSheet(recapHTML(+el.dataset.o))},
   recapHide(el){ls.set(el.dataset.k,'1');render()},
-  notifySet(el){setSetting({[el.dataset.k]:el.dataset.v==='1'});render()}
+  notifySet(el){setSetting({[el.dataset.k]:el.dataset.v==='1'});if(typeof pushUpdate==='function')pushUpdate();render()}
 });
