@@ -1,5 +1,5 @@
 /* ===== phone alerts: web push for comments, reactions and "train with" tags ===== */
-const PUSH_KINDS={nComments:'c',nReactions:'r',nTags:'t'};
+const PUSH_KINDS={nComments:'c',nReactions:'r',nTags:'t',nSessions:'n'};
 const pushOnK=()=>'onyx:pushon:'+S.uid;
 const pushKey=()=>(window.ONYX_CONFIG||{}).VAPID_PUBLIC_KEY||'';
 const pushIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -57,7 +57,7 @@ function pushRow(){
   const st=pushSupport();if(st==='off')return '';
   const on=ls.get(pushOnK())==='1'&&st==='ok';
   const note={none:'This browser cannot send phone alerts.',ios:'On iPhone, first add ONYX to your Home Screen (Share, then Add to Home Screen), then open it from there to turn alerts on.',
-    denied:'Alerts are blocked for ONYX. Allow notifications in your phone settings, then come back.',ok:on?'This phone gets an alert for comments, reactions and tags, even when ONYX is closed.':'Get an alert on this phone for comments, reactions and tags, even when ONYX is closed.'}[st];
+    denied:'Alerts are blocked for ONYX. Allow notifications in your phone settings, then come back.',ok:on?'This phone gets an alert for comments, reactions, tags and new crew sessions, even when ONYX is closed.':'Get an alert on this phone for comments, reactions, tags and new crew sessions, even when ONYX is closed.'}[st];
   return `<div class="card gold" style="margin-bottom:12px"><div class="row sb" style="gap:12px;align-items:center"><div class="grow"><div class="t" style="font-weight:800">Phone alerts</div><div class="s muted" style="font-size:12px;margin-top:2px">${note}</div></div>${st==='ok'?`<button class="btn sm${on?' dark':''}" data-a="${on?'pushOff':'pushOn'}">${on?'Turn off':'Turn on'}</button>`:''}</div></div>`;
 }
 Object.assign(EXTRA_A,{pushOn(){pushEnable()},pushOff(){pushDisable()}});

@@ -506,11 +506,18 @@ module.exports = async function run() {
   ok(cs.length === 3 && /added you/.test(cs[2].body.title) && cs[2].body.body === 'Pull day', 'a tag alerts the tagged crew mate', cs[2]);
   await rpc(db, bob, 'share_sessions', { p: [{ wid: 'w_btag', day: todayD, body: { name: 'Pull day', type: 'strength', exercises: [], with: [{ id: alice, name: 'Alice' }], notes: 'x' } }] });
   ok((await calls()).length === 3, 'editing a session does not alert the same person twice');
+  await rpc(db, alice, 'save_push', { p_endpoint: 'https://push.example/alice-phone-endpoint', p_p256dh: 'P'.repeat(30), p_auth: 'A'.repeat(12), p_kinds: '{n}' });
+  await rpc(db, bob, 'share_sessions', { p: [{ wid: 'w_bnew', day: todayD, body: { name: 'Fresh legs', type: 'strength', exercises: [] } }] });
+  cs = await calls();
+  ok(cs.length === 4 && /Bob logged a session/.test(cs[3].body.title) && cs[3].body.body === 'Fresh legs', 'a new crew session alerts crew mates', cs[3]);
+  await rpc(db, bob, 'share_sessions', { p: [{ wid: 'w_bold', day: '2020-01-01', body: { name: 'Ancient', type: 'strength', exercises: [] } }] });
+  await rpc(db, bob, 'share_sessions', { p: [{ wid: 'w_bnew', day: todayD, body: { name: 'Fresh legs', type: 'strength', exercises: [], notes: 'edit' } }] });
+  ok((await calls()).length === 4, 'old history and edits do not alert the crew');
   r = await rpc(db, alice, 'push_prune', { p_endpoints: '{https://push.example/alice-phone-endpoint}' });
   ok(r.status !== 200, 'a signed-in person cannot call the prune function');
   r = await rpc(db, alice, 'delete_push', { p_endpoint: 'https://push.example/alice-phone-endpoint' });
   await rpc(db, bob, 'share_sessions', { p: [{ wid: 'w_btag2', day: todayD, body: { name: 'Again', type: 'strength', exercises: [], with: [{ id: alice, name: 'Alice' }] } }] });
-  ok((await calls()).length === 3, 'a removed phone stops getting alerts');
+  ok((await calls()).length === 4, 'a removed phone stops getting alerts');
 
   section('session photos');
   const pimg = 'data:image/jpeg;base64,' + 'C'.repeat(500);

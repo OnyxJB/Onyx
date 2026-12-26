@@ -1070,7 +1070,7 @@ begin
   if p_endpoint is null or p_endpoint !~ '^https://' or p_p256dh is null or p_auth is null then
     raise exception 'bad_body' using errcode = 'PT400';
   end if;
-  select coalesce(array_agg(distinct x), '{}') into k from unnest(coalesce(p_kinds, '{}')) x where x in ('c', 'r', 't');
+  select coalesce(array_agg(distinct x), '{}') into k from unnest(coalesce(p_kinds, '{}')) x where x in ('c', 'r', 't', 'n');
   insert into onyx.push_subs (endpoint, user_id, p256dh, auth, kinds)
   values (p_endpoint, u, p_p256dh, p_auth, k)
   on conflict (endpoint) do update set user_id = u, p256dh = excluded.p256dh, auth = excluded.auth, kinds = excluded.kinds;
@@ -1155,6 +1155,28 @@ begin
   return new;
 exception when others then return new;
 end $$;
+-- a crew mate logged a new session (only fresh ones, so first-time syncing of old history stays quiet)
+create or replace function onyx._push_session() returns trigger
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare ids uuid[]; tagged uuid[] := '{}';
+begin
+  if new.day < current_date - 2 then return new; end if;
+  if jsonb_typeof(new.body -> 'with') = 'array' then
+    select coalesce(array_agg((x ->> 'id')::uuid), '{}') into tagged
+      from jsonb_array_elements(new.body -> 'with') x where (x ->> 'id') ~* '^[0-9a-f-]{36}$';
+  end if;
+  select coalesce(array_agg(distinct m2.user_id), '{}') into ids
+    from onyx.crew_members m1 join onyx.crew_members m2 on m2.crew_id = m1.crew_id
+   where m1.user_id = new.owner_id and m2.user_id <> new.owner_id and not (m2.user_id = any (tagged));
+  if array_length(ids, 1) > 0 then
+    perform onyx._push(ids, 'n', onyx._name_of(new.owner_id) || ' logged a session', coalesce(new.body ->> 'name', 'Workout'), 'n-' || new.owner_id::text);
+  end if;
+  return new;
+exception when others then return new;
+end $$;
+drop trigger if exists push_session on onyx.shared;
+create trigger push_session after insert on onyx.shared for each row execute function onyx._push_session();
+
 drop trigger if exists push_tag on onyx.shared;
 create trigger push_tag after insert or update on onyx.shared for each row execute function onyx._push_tag();
 
