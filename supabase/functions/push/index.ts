@@ -14,6 +14,8 @@ Deno.serve(async (req) => {
     Deno.env.get("VAPID_PRIVATE_KEY")!,
   );
   const dead: string[] = [];
+  const failed: { status?: number; body?: string }[] = [];
+  let sent = 0;
   await Promise.all((subs || []).map(async (s: any) => {
     try {
       await webpush.sendNotification(
@@ -21,7 +23,10 @@ Deno.serve(async (req) => {
         JSON.stringify({ title, body, tag }),
         { TTL: 86400 },
       );
+      sent++;
     } catch (e) {
+      console.error("push failed", e.statusCode, e.body);
+      failed.push({ status: e.statusCode, body: String(e.body || e.message || "").slice(0, 150) });
       if (e.statusCode === 404 || e.statusCode === 410) dead.push(s.endpoint);
     }
   }));
@@ -31,5 +36,5 @@ Deno.serve(async (req) => {
       await sb.rpc("push_prune", { p_endpoints: dead });
     } catch (_) { /* pruning is optional */ }
   }
-  return new Response("ok");
+  return new Response(JSON.stringify({ sent, failed }), { headers: { "Content-Type": "application/json" } });
 });

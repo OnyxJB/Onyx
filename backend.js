@@ -212,6 +212,8 @@ async function api(method,url,body){
     if((m=u.match(/^\/api\/challenge\/([^/]+)$/)))return await sbRpc('delete_challenge',{p_id:decodeURIComponent(m[1])});
     if(u==='/api/photo')return await sbRpc('set_photo',{p_wid:(body||{}).wid,p_img:(body||{}).img});
     if(u==='/api/push')return await sbRpc('save_push',{p_endpoint:(body||{}).endpoint,p_p256dh:(body||{}).p256dh,p_auth:(body||{}).auth,p_kinds:(body||{}).kinds||[]});
+    if(u==='/api/push/test')return await sbRpc('push_test',{});
+    if(u==='/api/push/status')return await sbRpc('push_status',{p_id:(body||{}).id});
     if(u==='/api/push/delete')return await sbRpc('delete_push',{p_endpoint:(body||{}).endpoint});
     if(u==='/api/photo/delete')return await sbRpc('delete_photo',{p_wid:(body||{}).wid});
     if((m=u.match(/^\/api\/photo\/([^/]+)\/([^/]+)$/)))return await sbRpc('get_photo',{p_owner:decodeURIComponent(m[1]),p_wid:decodeURIComponent(m[2])});

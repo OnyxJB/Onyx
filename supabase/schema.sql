@@ -1093,22 +1093,53 @@ language sql security definer set search_path = onyx, pg_temp as $$
   delete from onyx.push_subs where endpoint = any (p_endpoints)
 $$;
 
-create or replace function onyx._push(p_users uuid[], p_kind text, p_title text, p_body text, p_tag text) returns void
+drop function if exists onyx._push(uuid[], text, text, text, text);
+create or replace function onyx._push(p_users uuid[], p_kind text, p_title text, p_body text, p_tag text) returns bigint
 language plpgsql security definer set search_path = onyx, pg_temp as $$
-declare cfg onyx.push_cfg; subs jsonb;
+declare cfg onyx.push_cfg; subs jsonb; rid bigint;
 begin
   select * into cfg from onyx.push_cfg where id = 1;
-  if not found or cfg.url is null then return; end if;
+  if not found or cfg.url is null then return null; end if;
   select jsonb_agg(jsonb_build_object('endpoint', endpoint, 'p256dh', p256dh, 'auth', auth)) into subs
-    from onyx.push_subs where user_id = any (p_users) and p_kind = any (kinds);
-  if subs is null then return; end if;
+    from onyx.push_subs where user_id = any (p_users) and (p_kind is null or p_kind = any (kinds));
+  if subs is null then return null; end if;
   begin
-    execute 'select net.http_post(url := $1, body := $2, headers := $3)'
+    execute 'select net.http_post(url := $1, body := $2, headers := $3)' into rid
       using cfg.url,
             jsonb_build_object('subs', subs, 'title', left(p_title, 80), 'body', left(coalesce(p_body, ''), 140), 'tag', p_tag),
             jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', cfg.secret);
   exception when others then null;
   end;
+  return rid;
+end $$;
+
+-- Send yourself a test alert and report what is wired up (used by the Send test button).
+create or replace function public.push_test() returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare u uuid := onyx._uid(); cfg onyx.push_cfg; n int; rid bigint; hasnet boolean;
+begin
+  select exists (select 1 from pg_namespace where nspname = 'net') into hasnet;
+  select count(*) into n from onyx.push_subs where user_id = u;
+  select * into cfg from onyx.push_cfg where id = 1;
+  if not found or cfg.url is null then
+    return jsonb_build_object('configured', false, 'pgnet', hasnet, 'subs', n);
+  end if;
+  if n > 0 and hasnet then
+    rid := onyx._push(array[u], null, 'ONYX test alert', 'If you can read this, phone alerts work.', 'test');
+  end if;
+  return jsonb_build_object('configured', true, 'pgnet', hasnet, 'subs', n, 'id', rid);
+end $$;
+
+-- What the edge function answered to a request (for the Send test button).
+create or replace function public.push_status(p_id bigint) returns jsonb
+language plpgsql security definer set search_path = onyx, pg_temp as $$
+declare onyx_uid uuid := onyx._uid(); code int; txt text; err text;
+begin
+  if p_id is null then return jsonb_build_object('pending', true); end if;
+  execute 'select status_code, left(content, 300), error_msg from net._http_response where id = $1' into code, txt, err using p_id;
+  if code is null and err is null then return jsonb_build_object('pending', true); end if;
+  return jsonb_build_object('pending', false, 'code', code, 'content', txt, 'error', err);
+exception when others then return jsonb_build_object('pending', true);
 end $$;
 
 create or replace function onyx._push_comment() returns trigger
@@ -1194,7 +1225,7 @@ begin
                                 'delete_comment', 'my_activity', 'react', 'set_avatar', 'crew_avatars', 'crew_community',
                                 'crew_settings', 'regen_code', 'set_announcement', 'set_crew_image', 'crew_image', 'crew_requests',
                                 'decide_request', 'create_challenge', 'delete_challenge', 'crew_challenges', 'crew_hof',
-                                'set_photo', 'delete_photo', 'get_photo', 'save_push', 'delete_push')
+                                'set_photo', 'delete_photo', 'get_photo', 'save_push', 'delete_push', 'push_test', 'push_status')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname = 'invite_info' then

@@ -47,6 +47,26 @@ async function pushUpdate(){
   if(ls.get(pushOnK())!=='1')return;
   try{const reg=await pushReg(),sub=await reg.pushManager.getSubscription();if(sub)await pushSend(sub)}catch(e){}
 }
+async function pushTest(){
+  toast('Sending a test alert…',{ms:3000});
+  try{
+    const r=await api('POST','/api/push/test');
+    if(!r.configured)return toast('Not connected yet. Run the connect line (step 4 on the setup page).',{ms:9000});
+    if(!r.pgnet)return toast('The database cannot call out. In Supabase turn on the pg_net extension (Database, Extensions).',{ms:9000});
+    if(!r.subs)return toast('This phone is not registered. Turn alerts off, then on again.',{ms:9000});
+    let s=null;
+    for(let i=0;i<6;i++){await new Promise(x=>setTimeout(x,1500));s=await api('POST','/api/push/status',{id:r.id});if(s&&!s.pending)break}
+    if(!s||s.pending)return toast('The function did not answer. Check that it is deployed with the name push.',{ms:9000});
+    if(s.error)return toast('Could not reach the function: '+s.error,{ms:9000});
+    const c=s.code;
+    if(c===401)return toast('The function refused it. PUSH_SECRET does not match the connect line.',{ms:9000});
+    if(c===404)return toast('Function not found. It must be deployed with the name push.',{ms:9000});
+    if(c===200){let j={};try{j=JSON.parse(s.content)}catch(e){}
+      if(j.failed&&j.failed.length)return toast('The function ran but the push service said: '+(j.failed[0].status||'')+' '+String(j.failed[0].body||'').slice(0,120),{ms:11000});
+      return toast('Sent. If nothing arrives, check this phone\'s notification settings for ONYX.',{ms:9000})}
+    toast('The function failed ('+c+'): '+String(s.content||'').slice(0,140),{ms:11000});
+  }catch(e){toast('The test could not run. Paste the latest SQL (step 1), then try again.',{ms:9000})}
+}
 let pushSynced=false;
 function pushAfter(){
   if(pushSynced||!S.ready||!S.uid||pushSupport()!=='ok')return;
@@ -58,6 +78,6 @@ function pushRow(){
   const on=ls.get(pushOnK())==='1'&&st==='ok';
   const note={none:'This browser cannot send phone alerts.',ios:'On iPhone, first add ONYX to your Home Screen (Share, then Add to Home Screen), then open it from there to turn alerts on.',
     denied:'Alerts are blocked for ONYX. Allow notifications in your phone settings, then come back.',ok:on?'This phone gets an alert for comments, reactions, tags and new crew sessions, even when ONYX is closed.':'Get an alert on this phone for comments, reactions, tags and new crew sessions, even when ONYX is closed.'}[st];
-  return `<div class="card gold" style="margin-bottom:12px"><div class="row sb" style="gap:12px;align-items:center"><div class="grow"><div class="t" style="font-weight:800">Phone alerts</div><div class="s muted" style="font-size:12px;margin-top:2px">${note}</div></div>${st==='ok'?`<button class="btn sm${on?' dark':''}" data-a="${on?'pushOff':'pushOn'}">${on?'Turn off':'Turn on'}</button>`:''}</div></div>`;
+  return `<div class="card gold" style="margin-bottom:12px"><div class="row sb" style="gap:12px;align-items:center"><div class="grow"><div class="t" style="font-weight:800">Phone alerts</div><div class="s muted" style="font-size:12px;margin-top:2px">${note}</div></div>${st==='ok'?`<button class="btn sm${on?' dark':''}" data-a="${on?'pushOff':'pushOn'}">${on?'Turn off':'Turn on'}</button>`:''}</div>${on?'<button class="btn sm dark" style="margin-top:10px;width:100%" data-a="pushTest">Send a test alert</button>':''}</div>`;
 }
-Object.assign(EXTRA_A,{pushOn(){pushEnable()},pushOff(){pushDisable()}});
+Object.assign(EXTRA_A,{pushOn(){pushEnable()},pushOff(){pushDisable()},pushTest(){pushTest()}});
