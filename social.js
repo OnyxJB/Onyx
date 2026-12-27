@@ -98,7 +98,7 @@ function postHTML(it){
    ${b.ph?photoImg(it.owner,it.wid):''}
    <div class="pt">${cardio?'Logged ':'Completed '}${esc(b.name||'a workout')}</div>
    <div class="muted pm">${esc(meta)}</div>
-   ${(b.with||[]).length?`<div class="muted" style="font-size:13px;margin-top:4px">${ic('crew')}with ${esc(withText(b.with))}</div>`:''}
+   ${(b.with||[]).length?`<div class="muted" style="font-size:13px;margin-top:4px"><span style="display:inline-flex;vertical-align:-2px;margin-right:5px">${ic('crew',14)}</span>with ${esc(withText(b.with))}</div>`:''}
    ${top?`<div class="hls">${top}</div>`:''}
    ${pbs||ms?`<div class="row wrap" style="gap:6px;margin-top:10px">${pbs}${ms}</div>`:''}
    ${reactBar(it.owner,it.wid,it.reactions)}
