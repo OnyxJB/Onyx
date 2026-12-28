@@ -76,6 +76,14 @@ function renderGate(kind){
 function showShell(){$('.rail').style.display='';$('#nav').style.display='';$('.topbar').style.display=''}
 
 /* ===== home ===== */
+const startNm=()=>String(S.ui.startName||'').trim().slice(0,60);
+function applyStartName(){const n=startNm();S.ui.startName='';if(n&&S.meta.active){S.meta.active.name=n;saveActive(false);render()}}
+function renameLift(){
+  const a=S.meta.active;if(!a)return;
+  const sh=openSheet(`<h2>Name this lift</h2><input class="field" id="rnn" maxlength="60" value="${esc(a.name)}" autocomplete="off" aria-label="Session name"><div class="foot row"><button class="btn dark" data-a="closeSheet">Cancel</button><button class="btn grow" id="rnsave">${ic('check')}Save</button></div>`);
+  const go2=()=>{const n=$('#rnn',sh).value.trim().slice(0,60);if(n){a.name=n;saveActive(false)}closeSheet();render()};
+  $('#rnsave',sh).onclick=go2;$('#rnn',sh).onkeydown=e=>{if(e.key==='Enter')go2()};setTimeout(()=>{const i=$('#rnn',sh);i&&i.select()},80);
+}
 function startFromDay(pid,did){
   const p=S.programs[pid],d=p&&p.days.find(x=>x.id===did);if(!d)return;
   startWorkout({name:d.name,programId:pid,dayId:did,exercises:d.exercises.map(e=>({exId:e.exId,sets:e.sets,repMin:e.repMin,repMax:e.repMax}))});
@@ -88,17 +96,18 @@ function sessionRow(w,open=true){
 }
 function openStartSheet(){
   const p=activeProgram(),plan=todayPlan(),rec=[...D().sessions].reverse().filter(w=>w.type!=='cardio').slice(0,3);
-  let h=`<h2>Start a workout</h2><div class="list">`;
+  S.ui.startName='';
+  let h=`<h2>Start a workout</h2><label class="stack" style="gap:6px;margin-bottom:12px"><span class="label">Name your lift (optional)</span><input class="field" id="sname" maxlength="60" placeholder="Pump day, Chest and arms, whatever you like" autocomplete="off"></label><div class="list">`;
   if(p){
     const days=[...p.days].sort((x,y)=>(plan&&plan.day&&x.id===plan.day.id?-1:0)-(plan&&plan.day&&y.id===plan.day.id?-1:0));
     days.forEach(d=>{h+=`<button class="li" data-a="startDay" data-p="${esc(p.id)}" data-d="${esc(d.id)}"><div class="grow"><div class="t">${esc(d.name)} ${plan&&plan.day&&plan.day.id===d.id?'<span class="chip gold" style="margin-left:6px">Today</span>':''}</div><div class="s">${esc(p.name)} · ${d.exercises.length} exercises${d.dow!=null?' · '+DOW[d.dow]:''}</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button>`});
   }
-  h+=`<button class="li" data-a="startEmpty"><div class="grow"><div class="t">Empty workout</div><div class="s">Pick exercises as you go</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button>
+  h+=`<button class="li" data-a="startEmpty"><div class="grow"><div class="t">Blank lift</div><div class="s">Make it up as you go and pick exercises as you need them</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button>
    <button class="li" data-a="pastSheet"><div class="grow"><div class="t">Log a past workout</div><div class="s">Already trained? Fill it in now, no timer</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button>
    <button class="li" data-a="pilatesSheet"><div class="grow"><div class="t">Log pilates</div><div class="s">Time, calories, muscles worked and more</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button>
    <button class="li" data-a="cardioSheet"><div class="grow"><div class="t">Log cardio</div><div class="s">Bike, row, treadmill, stairs and more</div></div>${ic('chev').replace('<svg','<svg class="chev"')}</button></div>`;
   if(rec.length){h+=`<div class="label" style="margin:16px 0 4px">Repeat a recent workout</div><div class="list">`+rec.map(w=>`<button class="li" data-a="dupSession" data-id="${esc(w.id)}"><div class="grow"><div class="t">${esc(w.name)}</div><div class="s">${fmtDate(w.day)} · ${w.exercises.length} exercises</div></div>${ic('copy').replace('<svg','<svg class="chev"')}</button>`).join('')+`</div>`}
-  openSheet(h);
+  const sh=openSheet(h);const sn=$('#sname',sh);if(sn)sn.oninput=()=>{S.ui.startName=sn.value};
 }
 
 /* ===== exercise picker ===== */
@@ -184,7 +193,7 @@ function vWorkout(){
   const a=S.meta.active;
   if(!a)return `<div class="wrap"><div class="empty card" style="margin-top:80px"><h3>No workout in progress</h3><div>Start from today's plan, repeat a previous session or build one as you go.</div><button class="btn" data-a="startSheet">${ic('play')}Start lift</button></div></div>`;
   let done=0,total=0;a.exercises.forEach(e=>e.sets.forEach(s=>{total++;if(s.done)done++}));
-  return `<div class="wrap"><div class="wk-head"><div class="row"><button class="iconbtn" data-a="nav" data-r="home" aria-label="Back to dashboard">${ic('back')}</button><div class="grow"><div class="ell" style="font-family:var(--f-head);font-size:24px;font-weight:700;line-height:1.1">${esc(a.name)}</div><div class="muted" style="font-size:12px">${a.past?'Past workout · '+fmtDateShort(a.day)+' · ':''}${done} of ${total} sets done</div></div>${a.past?`<div class="clock" style="font-size:20px">${fmtDateShort(a.day)}</div>`:`<div class="clock" id="clock">${fmtClock(elapsed(a))}</div>`}</div>
+  return `<div class="wrap"><div class="wk-head"><div class="row"><button class="iconbtn" data-a="nav" data-r="home" aria-label="Back to dashboard">${ic('back')}</button><div class="grow"><button class="ell" data-a="renameLift" aria-label="Rename this lift" style="display:flex;align-items:center;gap:8px;max-width:100%;background:none;border:0;padding:0;color:inherit;text-align:left;cursor:pointer;font-family:var(--f-head);font-size:24px;font-weight:700;line-height:1.1"><span class="ell">${esc(a.name)}</span><span style="color:var(--gold);flex:none;display:inline-flex">${ic('edit',16)}</span></button><div class="muted" style="font-size:12px">${a.past?'Past workout · '+fmtDateShort(a.day)+' · ':''}${done} of ${total} sets done</div></div>${a.past?`<div class="clock" style="font-size:20px">${fmtDateShort(a.day)}</div>`:`<div class="clock" id="clock">${fmtClock(elapsed(a))}</div>`}</div>
    <div class="bar" style="margin-top:10px"><i style="width:${total?done/total*100:0}%"></i></div></div>
    <div class="stack" style="margin-top:6px">${a.past?`<div class="banner">Logging a past workout for ${esc(fmtDate(a.day))}. Enter the weights and reps, then tick each set you did. There is no timer.</div>`:''}${a.exercises.map((e,i)=>exCard(e,i,a.exercises.length)).join('')}
    <button class="btn ghost big" data-a="addEx">${ic('plus')}Add exercise</button>
@@ -228,6 +237,7 @@ function openFinishSheet(){
   const sh=openSheet(`<h2>Finish workout</h2>
    <div class="stats" style="margin-bottom:14px"><div class="card stat"><div class="num">${exN}</div><div class="label">Exercises</div></div><div class="card stat"><div class="num">${sets}</div><div class="label">Sets</div></div><div class="card stat"><div class="num" style="font-size:30px">${fmtVol(vol)}</div><div class="label">Kg lifted</div></div></div>
    ${open?`<div class="banner" style="margin-bottom:12px">${open} set${open>1?'s are':' is'} not ticked off and will be left out of the saved session.</div>`:''}
+   <label class="stack" style="gap:6px;margin-bottom:12px"><span class="label">Session name</span><input class="field" id="fname" maxlength="60" value="${esc(a.name)}" autocomplete="off"></label>
    <div class="row" style="gap:10px;align-items:flex-end"><label class="grow stack" style="gap:6px"><span class="label">Date</span><input class="field" type="date" id="fdate" value="${esc(a.day)}"></label><label class="grow stack" style="gap:6px"><span class="label">Duration (min)</span><input class="field" inputmode="numeric" id="fdur" value="${Math.max(1,Math.round(dur/60))}"></label></div>
    <label class="row" style="gap:10px;margin-top:12px;cursor:pointer"><input type="checkbox" id="fpriv" style="width:22px;height:22px;accent-color:#d4af37"><span><b>Keep this workout private</b><br><span class="muted" style="font-size:12px">Otherwise it is shared with your crew.</span></span></label>
    ${photoField()}
@@ -240,7 +250,7 @@ function openFinishSheet(){
   $('#fsave',sh).onclick=()=>{
     const day=$('#fdate',sh).value||a.day,mins=Math.max(1,parseInt($('#fdur',sh).value)||1);
     const startedAt=day===a.day?a.startedAt:new Date(day+'T'+pad(new Date(a.startedAt).getHours())+':'+pad(new Date(a.startedAt).getMinutes())+':00').toISOString();
-    const res=finishWorkout({day,durationSec:mins*60,notes:$('#fnote',sh).value.trim(),startedAt,private:$('#fpriv',sh).checked});
+    const res=finishWorkout({name:($('#fname',sh).value||'').trim().slice(0,60)||a.name,day,durationSec:mins*60,notes:$('#fnote',sh).value.trim(),startedAt,private:$('#fpriv',sh).checked});
     if(!res){toast('Tick at least one set before saving');return}
     closeSheet();S.ui.sid=res.w.id;S.ui.edit=false;takePending(res.w.id);phActClear();
     if(res.evs.length||(typeof newMilestones==='function'&&newMilestones(res.w.id).length))openCelebrate(res);else{toast('Workout saved. Nice work.');go('history')}

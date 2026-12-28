@@ -399,6 +399,24 @@ const SHOTS = process.env.SHOTS || '';
     const acct = await A.textContent('#view');
     ok(/Phone alerts/.test(acct) && /Train with tags/.test(acct), 'the notifications card offers phone alerts and tag alerts');
     ok(await A.locator('[data-a=pushOn]').count() === 1 || /blocked|cannot send/.test(acct), 'phone alerts offer a turn on button, or explain why not');
+    // naming a lift: at the start, during, and when finishing
+    await A.evaluate(() => { location.hash = '#home'; render(); openStartSheet(); });
+    await A.fill('#sname', 'Make it up day'); await A.click('[data-a=startEmpty]'); await A.waitForSelector('.wk-head', { timeout: 8000 });
+    ok(/Make it up day/.test(await A.textContent('.wk-head')), 'a lift can be named when it is started');
+    await A.evaluate(() => closeSheet());
+    await A.click('[data-a=renameLift]'); await A.fill('#rnn', 'Renamed mid lift'); await A.click('#rnsave'); await A.waitForTimeout(300);
+    ok(/Renamed mid lift/.test(await A.textContent('.wk-head')), 'a lift can be renamed during the workout');
+    await A.evaluate(() => {
+      const id = Object.keys(BUILTIN)[0], e = BUILTIN[id], a = S.meta.active;
+      a.exercises = [{ exId: id, name: e.name, muscle: e.muscle, equipment: e.equipment, notes: '', sets: [{ w: 50, r: 5, done: true, ts: new Date().toISOString() }] }];
+      saveActive(false); render();
+    });
+    await A.click('[data-a=finish]'); await A.waitForSelector('#fname');
+    ok(await A.inputValue('#fname') === 'Renamed mid lift', 'the finish sheet shows the name');
+    await A.fill('#fname', 'Final chosen name'); await A.click('#fsave'); await A.waitForTimeout(800);
+    ok(await A.evaluate(() => D().sessions.some((w) => w.name === 'Final chosen name')), 'the name can be changed when finishing');
+    await A.evaluate(() => { const w = D().sessions.find((x) => x.name === 'Final chosen name'); if (w) remove('workouts', w.id); closeSheet(); S.ui.sid = null; location.hash = '#history'; render(); });
+
     // turning sharing off clears it
     await A.evaluate(() => { location.hash = '#account'; render(); }); await A.waitForSelector('[data-a=shareSet]');
     await A.click('[data-a=shareSet][data-v="0"]'); await A.waitForTimeout(800);

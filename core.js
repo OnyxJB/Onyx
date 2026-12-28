@@ -383,7 +383,7 @@ function buildWorkoutFromActive(a,over){
     sets:ex.sets.filter(s=>s.done&&(+s.r||0)>0).map(s=>({w:+s.w||0,r:+s.r,done:true,ts:s.ts||null,restSec:s.restSec||null,pb:s.pb&&s.pb.length?s.pb:null}))}))
     .filter(ex=>ex.sets.length);
   const startedAt=over.startedAt||a.startedAt;
-  return {id:a.wid,name:a.name,programId:a.programId,dayId:a.dayId,startedAt,endedAt:new Date(new Date(startedAt).getTime()+over.durationSec*1000).toISOString(),
+  return {id:a.wid,name:over.name||a.name,programId:a.programId,dayId:a.dayId,startedAt,endedAt:new Date(new Date(startedAt).getTime()+over.durationSec*1000).toISOString(),
     day:over.day||a.day,durationSec:over.durationSec,notes:over.notes||'',exercises:exs,createdAt:new Date().toISOString(),sample:false,private:!!over.private,...(a.with&&a.with.length?{with:a.with}:{})};
 }
 function finishWorkout(over){
